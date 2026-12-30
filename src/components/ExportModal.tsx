@@ -9,6 +9,7 @@ import {
   renderVideoFrame,
 } from "../utils/canvasRenderer";
 import { ensureVideoDurationMetadata } from "../utils/fixWebmDuration";
+import { isNativeCapacitorApp } from "../utils/quranClient";
 import { IslamicTheme, VideoProject, VideoSlide } from "../types";
 
 interface ExportModalProps {
@@ -18,17 +19,33 @@ interface ExportModalProps {
   theme: IslamicTheme;
 }
 
-interface NoorReelAndroidBridge {
-  beginVideoSave: (fileName: string, mimeType: string) => string;
-  appendVideoChunk: (base64Chunk: string) => string;
-  finishVideoSave: () => string;
+interface NoorReelGalleryPluginAPI {
+  saveBegin: (opts: { fileName: string; mimeType: string }) => Promise<{ ok: boolean }>;
+  saveChunk: (opts: { data: string }) => Promise<{ ok: boolean }>;
+  saveFinish: (opts: {
+    durationMs: number;
+    width: number;
+    height: number;
+  }) => Promise<{ ok: boolean; location?: string; uri?: string; bytes?: number }>;
+  openLastVideo?: () => Promise<{ ok: boolean }>;
+  shareLastVideo?: () => Promise<{ ok: boolean }>;
 }
 
-function getAndroidGalleryBridge(): NoorReelAndroidBridge | null {
+function getNativeGalleryPlugin(): NoorReelGalleryPluginAPI | null {
   if (typeof window === "undefined") return null;
-  const b = (window as unknown as { NoorReelAndroid?: NoorReelAndroidBridge }).NoorReelAndroid;
-  if (b && typeof b.beginVideoSave === "function" && typeof b.finishVideoSave === "function") {
-    return b;
+  const cap = (
+    window as unknown as {
+      Capacitor?: { Plugins?: { NoorReelGallery?: NoorReelGalleryPluginAPI } };
+    }
+  ).Capacitor;
+  const plugin = cap?.Plugins?.NoorReelGallery;
+  if (
+    plugin &&
+    typeof plugin.saveBegin === "function" &&
+    typeof plugin.saveChunk === "function" &&
+    typeof plugin.saveFinish === "function"
+  ) {
+    return plugin;
   }
   return null;
 }
@@ -45,33 +62,40 @@ function uint8ToBase64(bytes: Uint8Array): string {
 async function saveBlobToAndroidGallery(
   blob: Blob,
   fileName: string,
-  mimeType: string
+  mimeType: string,
+  meta: { durationMs: number; width: number; height: number },
+  onProgress?: (pct: number) => void
 ): Promise<{ ok: boolean; location?: string; error?: string }> {
-  const bridge = getAndroidGalleryBridge();
-  if (!bridge) return { ok: false, error: "Android Gallery bridge unavailable." };
-  try {
-    const startRes = JSON.parse(bridge.beginVideoSave(fileName, mimeType)) as {
-      ok: boolean;
-      error?: string;
+  const plugin = getNativeGalleryPlugin();
+  if (!plugin) {
+    return {
+      ok: false,
+      error: "Gallery plugin unavailable in this build. Please update to the latest APK.",
     };
-    if (!startRes.ok) return startRes;
+  }
+  if (!blob || blob.size <= 0) {
+    return { ok: false, error: "Recorded video is empty (0 bytes). Please try 720p HD." };
+  }
+  try {
+    await plugin.saveBegin({ fileName, mimeType });
 
     const chunkSize = 256 * 1024;
+    const totalChunks = Math.max(1, Math.ceil(blob.size / chunkSize));
+    let chunkIdx = 0;
     for (let offset = 0; offset < blob.size; offset += chunkSize) {
       const slice = blob.slice(offset, Math.min(offset + chunkSize, blob.size));
       const buf = new Uint8Array(await slice.arrayBuffer());
-      const chunkRes = JSON.parse(bridge.appendVideoChunk(uint8ToBase64(buf))) as {
-        ok: boolean;
-        error?: string;
-      };
-      if (!chunkRes.ok) return chunkRes;
+      await plugin.saveChunk({ data: uint8ToBase64(buf) });
+      chunkIdx += 1;
+      onProgress?.(Math.round((chunkIdx / totalChunks) * 100));
     }
 
-    return JSON.parse(bridge.finishVideoSave()) as {
-      ok: boolean;
-      location?: string;
-      error?: string;
-    };
+    const res = await plugin.saveFinish({
+      durationMs: Math.max(1000, Math.round(meta.durationMs)),
+      width: Math.round(meta.width),
+      height: Math.round(meta.height),
+    });
+    return { ok: Boolean(res?.ok), location: res?.location };
   } catch (err) {
     return {
       ok: false,
@@ -154,7 +178,14 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
   const [downloadExt, setDownloadExt] = useState("webm");
   const [savedDurationLabel, setSavedDurationLabel] = useState("");
   const [galleryStatus, setGalleryStatus] = useState("");
-  const exportedBlobRef = useRef<{ blob: Blob; fileName: string; mimeType: string } | null>(null);
+  const exportedBlobRef = useRef<{
+    blob: Blob;
+    fileName: string;
+    mimeType: string;
+    durationMs: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const cancelRef = useRef(false);
 
   const hasPerSlideAudio = project.slides.some((s) => Boolean(s.audioUrl));
@@ -198,8 +229,13 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
+    // Attach canvas to DOM during export so Android System WebView never throttles captureStream()
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.className = "fixed -left-[9999px] top-0 pointer-events-none opacity-[0.01]";
+    document.body.appendChild(canvas);
     const ctx = canvas.getContext("2d");
     if (!ctx) {
+      canvas.remove();
       setError("Your browser could not initialize the video canvas.");
       setExporting(false);
       return;
@@ -230,59 +266,30 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
       await audioEngine.resumeContext();
       audioEngine.enableExportKeepAlive();
 
+      const inAndroidApk = Boolean(getNativeGalleryPlugin()) || isNativeCapacitorApp();
+
+      // Pre-decode all audio buffers FIRST so recording & Qari recitation start together at 0.00s!
       const segments = buildAudioSegments(project, timelineSlides);
       if (segments.length > 0) {
-        setStatusText("Connecting voice / recitation audio...");
-        const { startedCount, errors } = await audioEngine.playSequence({
-          segments,
-          offsetSec: 0,
-          voiceVolume: project.settings.voiceVolume,
-          ambientPreset: project.settings.ambientPreset,
-          ambientVolume: project.settings.ambientVolume,
-        });
-        if (startedCount === 0 && errors.length > 0) {
-          setError(`Voice track could not be loaded: ${errors[0]}`);
+        setStatusText("Preloading voice / recitation audio...");
+        const preloaded = await Promise.allSettled(
+          segments.map((seg) => audioEngine.decodeUrlToBuffer(seg.url))
+        );
+        const anyOk = preloaded.some((r) => r.status === "fulfilled");
+        if (!anyOk) {
+          const firstErr = preloaded.find((r) => r.status === "rejected") as
+            | PromiseRejectedResult
+            | undefined;
+          setError(
+            `Voice track could not load: ${
+              firstErr?.reason instanceof Error ? firstErr.reason.message : "Check internet connection"
+            }`
+          );
           audioEngine.stopAll();
           setExporting(false);
           return;
         }
-      } else if (project.settings.ambientPreset !== "none") {
-        audioEngine.startAmbient(project.settings.ambientPreset, project.settings.ambientVolume);
       }
-
-      const videoStream = canvas.captureStream(30);
-      const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
-      const audioStream = audioEngine.getAudioStream();
-      if (audioStream) {
-        audioStream.getAudioTracks().forEach((track) => combinedTracks.push(track));
-      }
-
-      // Record clean WebM container (single stream, no fragmented mid-cluster slices)
-      // then convert server-side via ffmpeg into universal H.264/AAC MP4 (+faststart).
-      const preferredTypes = [
-        "video/webm;codecs=vp8,opus",
-        "video/webm;codecs=vp9,opus",
-        "video/webm",
-        "video/mp4;codecs=avc1,mp4a.40.2",
-        "video/mp4",
-      ];
-      const mimeType =
-        preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "video/webm";
-
-      const recorder = new MediaRecorder(new MediaStream(combinedTracks), {
-        mimeType,
-        videoBitsPerSecond: quality === "1080p" ? 6_500_000 : 3_800_000,
-        audioBitsPerSecond: 128_000,
-      });
-
-      const chunks: BlobPart[] = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunks.push(ev.data);
-      };
-
-      const finished = new Promise<Blob>((resolve) => {
-        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
-      });
 
       const drawFrameAt = (elapsedSec: number) => {
         let acc = 0;
@@ -312,14 +319,112 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
 
       // Draw frame 0 before recorder starts so start frame & gallery thumbnail are crisp
       drawFrameAt(0);
-      recorder.start();
+
+      const videoStream = canvas.captureStream(30);
+      const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+      const audioStream = audioEngine.getAudioStream();
+      if (audioStream) {
+        audioStream.getAudioTracks().forEach((track) => {
+          if (track.readyState === "live") combinedTracks.push(track);
+        });
+      }
+      const mediaStream = new MediaStream(combinedTracks);
+
+      // Inside Android APK prefer native H.264/AAC MP4 so EVERY phone Gallery indexes it immediately;
+      // on web prefer VP8/WebM so server ffmpeg converts cleanly into universal H.264/AAC MP4.
+      const preferredTypes = inAndroidApk
+        ? [
+            "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+            "video/mp4;codecs=avc1,mp4a.40.2",
+            "video/mp4",
+            "video/webm;codecs=vp8,opus",
+            "video/webm;codecs=vp9,opus",
+            "video/webm",
+          ]
+        : [
+            "video/webm;codecs=vp8,opus",
+            "video/webm;codecs=vp9,opus",
+            "video/webm",
+            "video/mp4;codecs=avc1,mp4a.40.2",
+            "video/mp4",
+          ];
+
+      const supportedCandidates = preferredTypes.filter(
+        (t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t)
+      );
+      const videoBps = inAndroidApk
+        ? quality === "1080p"
+          ? 4_200_000
+          : 2_600_000
+        : quality === "1080p"
+        ? 6_500_000
+        : 3_800_000;
+
+      let recorder: MediaRecorder | null = null;
+      let mimeType = supportedCandidates[0] || "";
+      for (const candidate of [...supportedCandidates, ""]) {
+        try {
+          recorder = candidate
+            ? new MediaRecorder(mediaStream, {
+                mimeType: candidate,
+                videoBitsPerSecond: videoBps,
+                audioBitsPerSecond: 128_000,
+              })
+            : new MediaRecorder(mediaStream);
+          mimeType = recorder.mimeType || candidate || "video/webm";
+          break;
+        } catch {
+          recorder = null;
+        }
+      }
+      if (!recorder) {
+        throw new Error("This device does not support video recording.");
+      }
+
+      const chunks: BlobPart[] = [];
+      let recorderErrMsg = "";
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onerror = (ev) => {
+        const errEvt = ev as unknown as { error?: { message?: string } };
+        recorderErrMsg = errEvt?.error?.message || "MediaRecorder encoding error";
+      };
+
+      const finished = new Promise<Blob>((resolve) => {
+        let done = false;
+        const finishNow = () => {
+          if (done) return;
+          done = true;
+          resolve(new Blob(chunks, { type: mimeType || "video/webm" }));
+        };
+        recorder!.addEventListener("stop", finishNow, { once: true });
+        window.setTimeout(finishNow, Math.max(8000, totalDuration * 1000 + 8000));
+      });
+
+      // Start recorder WITH timeslice so chunks flush continuously & never overflow Android RAM
+      recorder.start(1000);
+
+      // Now launch pre-decoded voice / ambient audio immediately at 0.00s!
+      if (segments.length > 0) {
+        await audioEngine.playSequence({
+          segments,
+          offsetSec: 0,
+          voiceVolume: project.settings.voiceVolume,
+          ambientPreset: project.settings.ambientPreset,
+          ambientVolume: project.settings.ambientVolume,
+        });
+      } else if (project.settings.ambientPreset !== "none") {
+        audioEngine.startAmbient(project.settings.ambientPreset, project.settings.ambientVolume);
+      }
+
       setStatusText(`Recording ${formatMmSs(totalDuration)} video...`);
 
-      // Use a steady 30fps interval timer (never stalls completely if tab briefly throttles)
+      // Steady 30fps interval timer anchored right when recording + audio began
       const startPerf = performance.now();
       await new Promise<void>((resolve) => {
         const frameInterval = window.setInterval(() => {
-          if (cancelRef.current) {
+          if (cancelRef.current || recorderErrMsg) {
             window.clearInterval(frameInterval);
             resolve();
             return;
@@ -327,23 +432,29 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
           const elapsed = (performance.now() - startPerf) / 1000;
           if (elapsed >= totalDuration) {
             drawFrameAt(totalDuration);
-            setProgress(100);
+            setProgress(90);
             window.clearInterval(frameInterval);
             resolve();
             return;
           }
           drawFrameAt(elapsed);
-          setProgress(Math.round((elapsed / totalDuration) * 90));
+          setProgress(Math.round((elapsed / totalDuration) * 88));
         }, 1000 / 30);
       });
 
       const exactElapsedSec = Math.max(1, (performance.now() - startPerf) / 1000);
       const targetExactSec = Math.max(1, Math.min(exactElapsedSec + 0.15, totalDuration));
       // Brief pause so the final frame & audio tail flush into MediaRecorder cleanly
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 200));
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
 
       audioEngine.stopAll();
       if (recorder.state !== "inactive") {
+        try {
+          recorder.requestData();
+        } catch {
+          // ignore if unsupported
+        }
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 80));
         recorder.stop();
       }
       const rawBlob = await finished;
@@ -352,72 +463,117 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         setExporting(false);
         return;
       }
+      if (recorderErrMsg && rawBlob.size === 0) {
+        throw new Error(recorderErrMsg);
+      }
+      if (!rawBlob || rawBlob.size === 0) {
+        throw new Error("Export produced an empty video (0 bytes). Try 720p HD resolution.");
+      }
 
-      // Finalize into genuine H.264/AAC MP4 with exact moov/mvhd duration & +faststart
-      setProgress(93);
-      setStatusText("Finalizing gallery-ready MP4 with exact timing...");
+      // Match extension & MIME type strictly to the actual recorded bytes
+      const actualMime = (rawBlob.type || mimeType || "video/webm").split(";")[0].trim().toLowerCase();
       let finalBlob: Blob = rawBlob;
-      let finalExt = mimeType.includes("mp4") ? "mp4" : "webm";
+      let finalExt = actualMime.includes("mp4") ? "mp4" : "webm";
       let verifiedSec = targetExactSec;
 
-      try {
-        const resp = await fetch(
-          `/api/video/finalize?duration=${encodeURIComponent(targetExactSec.toFixed(2))}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": mimeType || "video/webm" },
-            body: rawBlob,
+      if (!inAndroidApk) {
+        // Web mode: finalize via server ffmpeg into universal H.264/AAC MP4 (+faststart)
+        setProgress(92);
+        setStatusText("Finalizing gallery-ready MP4 with exact timing...");
+        try {
+          const resp = await fetch(
+            `/api/video/finalize?duration=${encodeURIComponent(targetExactSec.toFixed(2))}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": actualMime || "video/webm" },
+              body: rawBlob,
+            }
+          );
+          if (!resp.ok) {
+            throw new Error(`MP4 finalize status ${resp.status}`);
           }
-        );
-        if (!resp.ok) {
-          throw new Error(`MP4 finalize status ${resp.status}`);
-        }
-        const mp4Blob = await resp.blob();
-        if (mp4Blob.size > 0) {
-          finalBlob = mp4Blob;
-          finalExt = "mp4";
-          const hdrDur = Number(resp.headers.get("X-Video-Duration") || 0);
-          if (Number.isFinite(hdrDur) && hdrDur > 0) {
-            verifiedSec = hdrDur;
+          const mp4Blob = await resp.blob();
+          if (mp4Blob.size > 0) {
+            finalBlob = mp4Blob;
+            finalExt = "mp4";
+            const hdrDur = Number(resp.headers.get("X-Video-Duration") || 0);
+            if (Number.isFinite(hdrDur) && hdrDur > 0) {
+              verifiedSec = hdrDur;
+            }
           }
+        } catch {
+          setStatusText("Applying fallback duration header...");
+          finalBlob = await ensureVideoDurationMetadata(
+            rawBlob,
+            targetExactSec * 1000,
+            actualMime
+          );
         }
-      } catch {
-        // Fallback: client-side WebM EBML duration patch if server transcode unavailable
-        setStatusText("Applying fallback duration header...");
+      } else if (finalExt === "webm") {
+        // Android fallback WebM: patch EBML Duration header so Gallery shows exact full timing
+        setProgress(92);
+        setStatusText("Fixing exact video duration header...");
         finalBlob = await ensureVideoDurationMetadata(
           rawBlob,
           targetExactSec * 1000,
-          mimeType
+          actualMime
         );
       }
 
-      setProgress(100);
       setDownloadExt(finalExt);
       const url = URL.createObjectURL(finalBlob);
       setDownloadUrl(url);
       setSavedDurationLabel(formatMmSs(verifiedSec));
 
       const safeName = project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "noorreel-short";
-      const fileName = `${safeName}-${formatMmSs(verifiedSec).replace(":", "m")}s.${finalExt}`;
+      const uniq = Date.now().toString().slice(-4);
+      const fileName = `${safeName}-${formatMmSs(verifiedSec).replace(":", "m")}s-${uniq}.${finalExt}`;
       const finalMime = finalExt === "mp4" ? "video/mp4" : "video/webm";
-      exportedBlobRef.current = { blob: finalBlob, fileName, mimeType: finalMime };
+      const saveMeta = {
+        durationMs: Math.round(verifiedSec * 1000),
+        width,
+        height,
+      };
+      exportedBlobRef.current = { blob: finalBlob, fileName, mimeType: finalMime, ...saveMeta };
       setGalleryStatus("");
 
-      const galleryBridge = getAndroidGalleryBridge();
-      if (galleryBridge) {
+      const nativeGallery = getNativeGalleryPlugin();
+      if (inAndroidApk) {
+        setProgress(94);
         setStatusText("Saving video to Android Gallery...");
-        const saved = await saveBlobToAndroidGallery(finalBlob, fileName, finalMime);
+        if (!nativeGallery) {
+          setError(
+            "Please install the latest NoorReel APK from GitHub Releases so videos save directly to Gallery."
+          );
+          setStatusText("Ready to save.");
+          setExporting(false);
+          return;
+        }
+        const saved = await saveBlobToAndroidGallery(
+          finalBlob,
+          fileName,
+          finalMime,
+          saveMeta,
+          (pct) => {
+            setProgress(92 + Math.round(pct * 0.08));
+            setStatusText(`Saving to Gallery... ${pct}%`);
+          }
+        );
         if (saved.ok) {
-          setGalleryStatus(`Saved to Gallery: ${saved.location || "Movies/NoorReel/" + fileName}`);
+          setProgress(100);
+          setGalleryStatus(
+            `Saved to Gallery! (${formatMmSs(verifiedSec)} · ${saved.location || "Movies/NoorReel/" + fileName})`
+          );
           setStatusText(`Saved to Gallery (${formatMmSs(verifiedSec)})!`);
         } else {
-          setError(saved.error || "Could not save video to Gallery. Please try Save Again.");
+          setError(saved.error || "Could not save video to Gallery. Please tap Save Again.");
           setStatusText("Ready to save.");
         }
         setExporting(false);
         return;
       }
 
+      setProgress(100);
       setStatusText(
         finalExt === "mp4"
           ? `Ready: Universal MP4 (${formatMmSs(verifiedSec)}) for Gallery.`
@@ -437,6 +593,8 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
           : "Export failed in this browser. Try Chrome or Edge for full audio + video recording."
       );
       setExporting(false);
+    } finally {
+      canvas.remove();
     }
   };
 
@@ -591,30 +749,57 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
             </p>
           )}
 
-          {downloadUrl && !exporting && getAndroidGalleryBridge() ? (
-            <button
-              type="button"
-              onClick={() => {
-                const payload = exportedBlobRef.current;
-                if (!payload) return;
-                setError("");
-                void saveBlobToAndroidGallery(payload.blob, payload.fileName, payload.mimeType).then(
-                  (res) => {
+          {downloadUrl && !exporting && getNativeGalleryPlugin() ? (
+            <div className="space-y-2">
+              {galleryStatus && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void getNativeGalleryPlugin()?.openLastVideo?.()}
+                    className="flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold rounded-lg studio-3d-btn-gold"
+                  >
+                    Open in Gallery
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void getNativeGalleryPlugin()?.shareLastVideo?.()}
+                    className="flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold bg-[#1E2924] text-[#F4F1E8] border border-[#3C5047] rounded-lg hover:bg-[#27362F] transition-colors"
+                  >
+                    Share Video
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = exportedBlobRef.current;
+                  if (!payload) return;
+                  setError("");
+                  void saveBlobToAndroidGallery(
+                    payload.blob,
+                    payload.fileName,
+                    payload.mimeType,
+                    {
+                      durationMs: payload.durationMs,
+                      width: payload.width,
+                      height: payload.height,
+                    }
+                  ).then((res) => {
                     if (res.ok) {
                       setGalleryStatus(
-                        `Saved to Gallery: ${res.location || "Movies/NoorReel/" + payload.fileName}`
+                        `Saved to Gallery! (${savedDurationLabel} · ${res.location || "Movies/NoorReel/" + payload.fileName})`
                       );
                     } else {
                       setError(res.error || "Could not save video to Gallery.");
                     }
-                  }
-                );
-              }}
-              className="flex items-center justify-center gap-2 w-full py-2.5 text-sm font-medium bg-[#1E2924] text-[#F4F1E8] border border-[#3C5047] rounded-lg hover:bg-[#27362F] transition-colors"
-            >
-              <Download className="w-4 h-4 text-[#C8A252]" />
-              Save to Gallery Again ({savedDurationLabel} · .{downloadExt})
-            </button>
+                  });
+                }}
+                className="flex items-center justify-center gap-2 w-full py-2.5 text-sm font-medium bg-[#1E2924] text-[#F4F1E8] border border-[#3C5047] rounded-lg hover:bg-[#27362F] transition-colors"
+              >
+                <Download className="w-4 h-4 text-[#C8A252]" />
+                Save to Gallery Again ({savedDurationLabel} · .{downloadExt})
+              </button>
+            </div>
           ) : (
             downloadUrl &&
             !exporting && (
