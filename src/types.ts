@@ -169,6 +169,7 @@ export interface IslamicTheme {
   depthMotif: DepthMotifType;
   recommendedAnimation: AyatAnimation;
   ramadanCategory?: string;
+  natureCategory?: string;
   customSeed?: number;
   isGenerated?: boolean;
 }

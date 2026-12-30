@@ -290,7 +290,10 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
       const fontPreset = getArabicFontPreset(project.settings.arabicFont);
       try {
         if ("fonts" in document) {
-          await document.fonts.load(`${fontPreset.weight} 54px ${fontPreset.family}`);
+          await Promise.all([
+            document.fonts.load(`${fontPreset.weight} 54px ${fontPreset.family}`),
+            document.fonts.load(`700 28px "Amiri"`),
+          ]);
           await document.fonts.ready;
         }
       } catch {

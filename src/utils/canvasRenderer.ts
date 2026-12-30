@@ -2406,15 +2406,199 @@ export function renderVideoFrame({
   // 9. Audio-reactive subtle visualizer
   drawVisualizer(ctx, w, h, theme, settings, audioLevels, globalTime);
 
-  // 10. Optional creator handle
-  if (settings.showHandle && settings.creatorHandle.trim()) {
-    ctx.save();
-    ctx.font = `500 ${Math.round(17 * scale)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillStyle = theme.secondaryTextColor;
-    ctx.globalAlpha = 0.72;
-    ctx.textAlign = "center";
-    ctx.fillText(settings.creatorHandle.trim(), w / 2, h * 0.905);
-    ctx.restore();
+  // 10. Luxury ornamental Arabic creator / Qari signature nameplate
+  if (settings.showHandle) {
+    const rawLabel =
+      settings.creatorHandle.trim() || "۞ قَارِئ مُحَمَّد عِمْرَان رَحِيمِي ۞";
+    drawOrnamentalSignatureBadge(ctx, w, h, theme, rawLabel, globalTime, scale);
   }
 }
+
+function drawRubElHizbStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  fill: string | CanvasGradient,
+  stroke: string,
+  pulse: number
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(pulse, pulse);
+
+  // Two overlapping squares forming authentic 8-point Islamic star (۞)
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.save();
+    ctx.rotate((pass * Math.PI) / 4);
+    ctx.beginPath();
+    ctx.rect(-r * 0.72, -r * 0.72, r * 1.44, r * 1.44);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(1.1, r * 0.14);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Glowing center jewel
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(1.6, r * 0.28), 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawOrnamentalSignatureBadge(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  theme: IslamicTheme,
+  rawLabel: string,
+  time: number,
+  scale: number
+) {
+  const isArabic = /[\u0600-\u06FF]/.test(rawLabel);
+  const cleanText = rawLabel.replace(/۞/g, "").trim() || rawLabel.trim();
+  const aspectCompact = h < w; // 16:9 landscape
+  const badgeScale = aspectCompact ? scale * 0.88 : scale;
+
+  ctx.save();
+  const fontSize = Math.round((isArabic ? 24 : 18) * badgeScale);
+  const fontFamily = isArabic
+    ? `"Amiri", "Scheherazade New", "Noto Naskh Arabic", serif`
+    : `"Plus Jakarta Sans", sans-serif`;
+  ctx.font = `700 ${fontSize}px ${fontFamily}`;
+  if (isArabic) {
+    ctx.direction = "rtl";
+  }
+
+  const textWidth = ctx.measureText(cleanText).width;
+  const maxBadgeW = w * 0.86;
+  const starR = Math.max(6, Math.round(9.5 * badgeScale));
+  const starGap = Math.round(14 * badgeScale);
+  const sidePad = Math.round(24 * badgeScale);
+  const innerContentW = textWidth + starR * 4 + starGap * 2;
+  const badgeW = Math.min(maxBadgeW, innerContentW + sidePad * 2);
+  const badgeH = Math.round((isArabic ? 48 : 38) * badgeScale);
+  const cx = w / 2;
+  const cy = aspectCompact ? h * 0.905 : h * 0.908;
+  const bx = cx - badgeW / 2;
+  const by = cy - badgeH / 2;
+  const rad = badgeH / 2;
+
+  // Gentle breathing shimmer phase
+  const shimmer = 0.5 + 0.5 * Math.sin(time * 1.45);
+  const starPulse = 0.94 + 0.08 * Math.sin(time * 2.2);
+
+  // Decorative tapered gold wing flourishes left & right (if space allows)
+  const wingSpace = (w - badgeW) / 2;
+  if (wingSpace > 36 * badgeScale) {
+    const wingLen = Math.min(wingSpace * 0.62, 72 * badgeScale);
+    ctx.save();
+    for (const dir of [-1, 1]) {
+      const startX = cx + dir * (badgeW / 2 + 8 * badgeScale);
+      const endX = startX + dir * wingLen;
+      const wg = ctx.createLinearGradient(startX, cy, endX, cy);
+      wg.addColorStop(0, "rgba(244, 198, 92, 0.85)");
+      wg.addColorStop(0.65, "rgba(212, 168, 67, 0.35)");
+      wg.addColorStop(1, "rgba(212, 168, 67, 0)");
+      ctx.strokeStyle = wg;
+      ctx.lineWidth = Math.max(1.2, 1.8 * badgeScale);
+      ctx.beginPath();
+      ctx.moveTo(startX, cy);
+      ctx.lineTo(endX, cy);
+      ctx.stroke();
+
+      // Tiny gold diamond tip next to pill
+      const dx = startX + dir * (5 * badgeScale);
+      const dr = 3.2 * badgeScale;
+      ctx.fillStyle = "#FBE29B";
+      ctx.beginPath();
+      ctx.moveTo(dx, cy - dr);
+      ctx.lineTo(dx + dr, cy);
+      ctx.lineTo(dx, cy + dr);
+      ctx.lineTo(dx - dr, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Soft ambient golden aura behind the nameplate
+  ctx.save();
+  ctx.shadowColor = "rgba(244, 196, 78, 0.38)";
+  ctx.shadowBlur = Math.round(18 * badgeScale + shimmer * 8 * badgeScale);
+  ctx.beginPath();
+  ctx.roundRect(bx, by, badgeW, badgeH, rad);
+  const bgGrad = ctx.createLinearGradient(bx, by, bx, by + badgeH);
+  bgGrad.addColorStop(0, "rgba(11, 24, 19, 0.86)");
+  bgGrad.addColorStop(0.5, "rgba(6, 14, 11, 0.90)");
+  bgGrad.addColorStop(1, "rgba(14, 28, 22, 0.86)");
+  ctx.fillStyle = bgGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle animated golden light sweep clipped inside the badge
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(bx, by, badgeW, badgeH, rad);
+  ctx.clip();
+  const sweepPos = ((time * 0.22) % 1.8) - 0.4;
+  const sx = bx + badgeW * sweepPos;
+  const sweepGrad = ctx.createLinearGradient(sx - badgeH, by, sx + badgeH, by + badgeH);
+  sweepGrad.addColorStop(0, "rgba(255, 228, 150, 0)");
+  sweepGrad.addColorStop(0.5, "rgba(255, 228, 150, 0.14)");
+  sweepGrad.addColorStop(1, "rgba(255, 228, 150, 0)");
+  ctx.fillStyle = sweepGrad;
+  ctx.fillRect(bx, by, badgeW, badgeH);
+  ctx.restore();
+
+  // Outer gilded metallic gradient border
+  const borderGrad = ctx.createLinearGradient(bx, by, bx + badgeW, by + badgeH);
+  borderGrad.addColorStop(0, "#C99632");
+  borderGrad.addColorStop(0.28, "#FFF1BA");
+  borderGrad.addColorStop(0.52, "#D8A53D");
+  borderGrad.addColorStop(0.76, "#FDE49B");
+  borderGrad.addColorStop(1, "#B88428");
+
+  ctx.beginPath();
+  ctx.roundRect(bx, by, badgeW, badgeH, rad);
+  ctx.strokeStyle = borderGrad;
+  ctx.lineWidth = Math.max(1.5, 2.1 * badgeScale);
+  ctx.stroke();
+
+  // Delicate inner filigree hairline border
+  const inset = Math.max(3, 4.2 * badgeScale);
+  ctx.beginPath();
+  ctx.roundRect(bx + inset, by + inset, badgeW - inset * 2, badgeH - inset * 2, rad - inset);
+  ctx.strokeStyle = "rgba(255, 228, 148, 0.34)";
+  ctx.lineWidth = Math.max(0.7, 0.9 * badgeScale);
+  ctx.stroke();
+
+  // Left & right glowing 8-point Islamic Rub el Hizb stars (۞)
+  const leftStarX = bx + sidePad * 0.72 + starR;
+  const rightStarX = bx + badgeW - sidePad * 0.72 - starR;
+  drawRubElHizbStar(ctx, leftStarX, cy, starR, "#FFF0B8", "#E9B949", starPulse);
+  drawRubElHizbStar(ctx, rightStarX, cy, starR, "#FFF0B8", "#E9B949", starPulse);
+
+  // Metallic gold-to-ivory Arabic calligraphy text centered between the stars
+  const maxTextW = Math.max(60, badgeW - (starR * 4 + starGap * 2 + sidePad * 1.1));
+  const textGrad = ctx.createLinearGradient(cx, cy - fontSize * 0.65, cx, cy + fontSize * 0.65);
+  textGrad.addColorStop(0, "#FFF9E4");
+  textGrad.addColorStop(0.48, "#F8CF68");
+  textGrad.addColorStop(1, theme.accentColor || "#C9932C");
+
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+  ctx.shadowBlur = Math.round(6 * badgeScale);
+  ctx.shadowOffsetY = Math.round(1.5 * badgeScale);
+  ctx.fillStyle = textGrad;
+  const verticalNudge = isArabic ? Math.round(1.5 * badgeScale) : 0;
+  ctx.fillText(cleanText, cx, cy + verticalNudge, maxTextW);
+  ctx.restore();
+
+  ctx.restore();
+}
+
 

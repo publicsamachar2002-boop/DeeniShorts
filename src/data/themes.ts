@@ -11,6 +11,8 @@ import {
   ThemeCollection,
   ThemeFontPair,
 } from "../types";
+import { buildQudratiNatureThemes } from "./qudratiNatureThemes";
+import { buildQudratiNatureWonders } from "./qudratiNatureWonders";
 import { buildRamadanThemes } from "./ramadanThemes";
 
 export const BACKDROP_PHOTOS: Record<
@@ -1047,8 +1049,10 @@ function mulberry32(seed: number): () => number {
 
 export const ISLAMIC_THEMES: IslamicTheme[] = (() => {
   const ramadanThemes = buildRamadanThemes(1);
-  const themes: IslamicTheme[] = [...ramadanThemes];
-  let index = ramadanThemes.length + 1;
+  const natureThemes = buildQudratiNatureThemes(ramadanThemes.length + 1);
+  const natureWonders = buildQudratiNatureWonders(ramadanThemes.length + natureThemes.length + 1);
+  const themes: IslamicTheme[] = [...ramadanThemes, ...natureThemes, ...natureWonders];
+  let index = themes.length + 1;
 
   for (const collection of THEME_COLLECTIONS) {
     if (collection === "Ramadan Specials") continue;
@@ -1238,6 +1242,11 @@ export function generateThemeBatch(
   return list;
 }
 
+const ISLAMIC_THEME_MAP = new Map<string, IslamicTheme>();
+for (const t of ISLAMIC_THEMES) {
+  ISLAMIC_THEME_MAP.set(t.id, t);
+}
+
 const dynamicThemeRegistry = new Map<string, IslamicTheme>();
 
 export function registerCustomThemes(themes: IslamicTheme[]) {
@@ -1245,7 +1254,7 @@ export function registerCustomThemes(themes: IslamicTheme[]) {
 }
 
 export function getThemeById(id: string): IslamicTheme {
-  const found = ISLAMIC_THEMES.find((t) => t.id === id);
+  const found = ISLAMIC_THEME_MAP.get(id);
   if (found) return found;
   const dynamic = dynamicThemeRegistry.get(id);
   if (dynamic) return dynamic;

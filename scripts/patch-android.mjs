@@ -467,3 +467,73 @@ for (const mainJava of findMainActivities(path.join("android", "app", "src", "ma
   fs.writeFileSync(mainJava, mainActivityTemplate(pkg), "utf8");
   console.log("Wrote NoorReelGalleryPlugin.java + patched MainActivity.java:", pkg);
 }
+
+// 3. Replace ALL Android launcher icons (legacy + round + Adaptive API 26+) & splash screens
+//    with the user's COMPLETE NoorReel brand logo (matching #12102B background).
+const resRoot = path.join("android", "app", "src", "main", "res");
+if (fs.existsSync(resRoot)) {
+  const fullIcon = fs.existsSync("public/android-launcher-full.png")
+    ? "public/android-launcher-full.png"
+    : "public/pwa-512x512.png";
+  const adaptiveFg = fs.existsSync("public/android-adaptive-fg.png")
+    ? "public/android-adaptive-fg.png"
+    : fullIcon;
+  const splashSrc = fs.existsSync("public/android-splash.png")
+    ? "public/android-splash.png"
+    : null;
+
+  // Background color matching Main_2x_853b65f8.png (#12102B)
+  const valuesDir = path.join(resRoot, "values");
+  fs.mkdirSync(valuesDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(valuesDir, "ic_launcher_background.xml"),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#12102B</color>\n</resources>\n`,
+    "utf8"
+  );
+
+  // Adaptive icon XMLs (used by Android 8, 9, 10, 11, 12, 13, 14, 15 launchers!)
+  const anydpiDir = path.join(resRoot, "mipmap-anydpi-v26");
+  fs.mkdirSync(anydpiDir, { recursive: true });
+  const adaptiveXml =
+    `<?xml version="1.0" encoding="utf-8"?>\n` +
+    `<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n` +
+    `    <background android:drawable="@color/ic_launcher_background"/>\n` +
+    `    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n` +
+    `</adaptive-icon>\n`;
+  fs.writeFileSync(path.join(anydpiDir, "ic_launcher.xml"), adaptiveXml, "utf8");
+  fs.writeFileSync(path.join(anydpiDir, "ic_launcher_round.xml"), adaptiveXml, "utf8");
+
+  // All mipmap densities: full icon + round icon + adaptive foreground
+  if (fs.existsSync(fullIcon) && fs.existsSync(adaptiveFg)) {
+    for (const d of [
+      "mipmap-mdpi",
+      "mipmap-hdpi",
+      "mipmap-xhdpi",
+      "mipmap-xxhdpi",
+      "mipmap-xxxhdpi",
+    ]) {
+      const mDir = path.join(resRoot, d);
+      fs.mkdirSync(mDir, { recursive: true });
+      fs.copyFileSync(fullIcon, path.join(mDir, "ic_launcher.png"));
+      fs.copyFileSync(fullIcon, path.join(mDir, "ic_launcher_round.png"));
+      fs.copyFileSync(adaptiveFg, path.join(mDir, "ic_launcher_foreground.png"));
+    }
+    console.log("Installed full NoorReel launcher & adaptive icons (all densities + v26 XML)");
+  }
+
+  // Replace splash screens wherever Capacitor generated drawable*/splash.png
+  if (splashSrc) {
+    let splashCount = 0;
+    for (const entry of fs.readdirSync(resRoot, { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name.startsWith("drawable")) {
+        const sp = path.join(resRoot, entry.name, "splash.png");
+        if (fs.existsSync(sp)) {
+          fs.copyFileSync(splashSrc, sp);
+          splashCount += 1;
+        }
+      }
+    }
+    console.log(`Updated ${splashCount} Android splash screen(s) with full NoorReel logo`);
+  }
+}
+

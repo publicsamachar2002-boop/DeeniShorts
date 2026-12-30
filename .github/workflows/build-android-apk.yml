@@ -61,16 +61,6 @@ jobs:
           fi
           echo "org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8" >> android/gradle.properties
 
-      - name: Copy NoorReel launcher icon (safe)
-        run: |
-          if [ -f "public/pwa-192x192.png" ]; then
-            for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-              mkdir -p "android/app/src/main/res/$d"
-              cp public/pwa-192x192.png "android/app/src/main/res/$d/ic_launcher.png"
-              cp public/pwa-192x192.png "android/app/src/main/res/$d/ic_launcher_round.png"
-            done
-          fi
-
       - name: Build Debug APK with Gradle
         working-directory: android
         run: |

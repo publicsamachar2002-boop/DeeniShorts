@@ -291,6 +291,7 @@ export const ThemeThumbnail = memo(function ThemeThumbnail({
     <button
       type="button"
       onClick={() => onClick(theme)}
+      style={{ contentVisibility: "auto", containIntrinsicSize: compact ? "96px 144px" : "160px 260px" }}
       className={`group text-left rounded-lg overflow-hidden studio-3d-card focus-visible:outline-2 focus-visible:outline-[#C8A252] ${
         active
           ? "ring-2 ring-[#C8A252] ring-offset-2 ring-offset-[#0A0D0C]"

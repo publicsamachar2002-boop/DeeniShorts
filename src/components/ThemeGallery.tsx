@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { ALL_NATURE_CATEGORIES } from "../data/qudratiNatureWonders";
 import { RAMADAN_CATEGORIES } from "../data/ramadanThemes";
 import {
   ISLAMIC_THEMES,
@@ -27,9 +28,10 @@ export function ThemeGallery({
   const [search, setSearch] = useState("");
   const [collection, setCollection] = useState<ThemeCollection | "All">("Ramadan Specials");
   const [ramadanSub, setRamadanSub] = useState<string>("All");
+  const [natureSub, setNatureSub] = useState<string>("All");
   const [surfaceTone, setSurfaceTone] = useState<"all" | "dark" | "light">("all");
   const [generatedBatch, setGeneratedBatch] = useState<IslamicTheme[]>([]);
-  const [visibleLimit, setVisibleLimit] = useState(84);
+  const [visibleLimit, setVisibleLimit] = useState(36);
 
   const allThemes = useMemo(() => {
     return [...customThemes, ...generatedBatch, ...ISLAMIC_THEMES];
@@ -42,6 +44,9 @@ export function ThemeGallery({
       if (collection === "Ramadan Specials" && ramadanSub !== "All" && t.ramadanCategory !== ramadanSub) {
         return false;
       }
+      if (collection === "Nature & Creation" && natureSub !== "All" && t.natureCategory !== natureSub) {
+        return false;
+      }
       if (surfaceTone === "dark" && t.isLight) return false;
       if (surfaceTone === "light" && !t.isLight) return false;
       if (q) {
@@ -49,6 +54,7 @@ export function ThemeGallery({
           t.name.toLowerCase().includes(q) ||
           t.collection.toLowerCase().includes(q) ||
           (t.ramadanCategory?.toLowerCase().includes(q) ?? false) ||
+          (t.natureCategory?.toLowerCase().includes(q) ?? false) ||
           t.arabicMotif.toLowerCase().includes(q) ||
           t.mood.toLowerCase().includes(q) ||
           t.pattern.toLowerCase().includes(q) ||
@@ -57,7 +63,7 @@ export function ThemeGallery({
       }
       return true;
     });
-  }, [allThemes, search, collection, ramadanSub, surfaceTone]);
+  }, [allThemes, search, collection, ramadanSub, natureSub, surfaceTone]);
 
   const visibleThemes = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit]);
   const hasMoreToShow = filtered.length > visibleLimit;
@@ -67,10 +73,16 @@ export function ThemeGallery({
     [allThemes]
   );
 
+  const natureCount = useMemo(
+    () => allThemes.filter((t) => t.collection === "Nature & Creation").length,
+    [allThemes]
+  );
+
   const handleCollectionChange = (next: ThemeCollection | "All") => {
     setCollection(next);
     setRamadanSub("All");
-    setVisibleLimit(84);
+    setNatureSub("All");
+    setVisibleLimit(36);
   };
 
   const handleGenerateOne = () => {
@@ -103,13 +115,13 @@ export function ThemeGallery({
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b border-[#1E2623]">
             <div>
               <p className="text-xs text-[#C8A252] tracking-wide mb-2 tabular-nums">
-                {ramadanCount} Ramadan Specials · {allThemes.length} total themes · 1,000 luxury backdrops
+                {natureCount} Qudrati Nature · {ramadanCount} Ramadan Specials · {allThemes.length} total themes · 1,000 luxury backdrops
               </p>
               <h1
                 className="text-3xl lg:text-4xl font-semibold text-[#F4F1E8] tracking-tight"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Islamic & Ramadan Theme Library
+                Islamic, Nature & Ramadan Theme Library
               </h1>
             </div>
 
@@ -139,9 +151,9 @@ export function ThemeGallery({
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setVisibleLimit(84);
+                  setVisibleLimit(36);
                 }}
-                placeholder="Search Fanous, Qadr, Suhoor..."
+                placeholder="Search Reef, Rainbow, Aurora, Tulip, Honey..."
                 className="w-56 pl-9 pr-8 py-2 text-sm bg-[#121715] border border-[#242E2A] rounded-lg text-[#EAE8E1] placeholder:text-[#6E7872] focus:border-[#C8A252] focus:outline-none"
               />
               {search && (
@@ -298,6 +310,42 @@ export function ThemeGallery({
           </div>
         )}
 
+        {collection === "Nature & Creation" && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setNatureSub("All");
+                setVisibleLimit(60);
+              }}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
+                natureSub === "All"
+                  ? "studio-3d-nav-btn-active text-[#DFBF73]"
+                  : "studio-3d-chip text-[#9BA49E] hover:text-[#EAE8E1]"
+              }`}
+            >
+              All Nature ({natureCount})
+            </button>
+            {ALL_NATURE_CATEGORIES.map((sub) => (
+              <button
+                key={sub}
+                type="button"
+                onClick={() => {
+                  setNatureSub(sub);
+                  setVisibleLimit(60);
+                }}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
+                  natureSub === sub
+                    ? "studio-3d-nav-btn-active text-[#DFBF73]"
+                    : "studio-3d-chip text-[#9BA49E] hover:text-[#EAE8E1]"
+                }`}
+              >
+                {sub}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="flex items-center gap-2 overflow-x-auto py-0.5">
           <button
             type="button"
@@ -321,7 +369,11 @@ export function ThemeGallery({
                   : "studio-3d-chip text-[#A8B2AC] hover:text-[#F4F1E8]"
               }`}
             >
-              {col === "Ramadan Specials" ? `Ramadan Specials (${ramadanCount})` : col}
+              {col === "Ramadan Specials"
+                ? `Ramadan Specials (${ramadanCount})`
+                : col === "Nature & Creation"
+                ? `Nature & Creation (${natureCount})`
+                : col}
             </button>
           ))}
         </div>

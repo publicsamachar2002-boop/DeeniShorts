@@ -293,6 +293,8 @@ export function getWordHighlightPalette(id?: WordHighlightPaletteId): WordHighli
   return WORD_HIGHLIGHT_PALETTES.find((p) => p.id === id) || WORD_HIGHLIGHT_PALETTES[0];
 }
 
+export const DEFAULT_QARI_SIGNATURE = "۞ قَارِئ مُحَمَّد عِمْرَان رَحِيمِي ۞";
+
 export const DEFAULT_SETTINGS: ProjectSettings = {
   aspectRatio: "9:16",
   visualizer: "bars",
@@ -319,8 +321,8 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   kenBurns: true,
   backdropPhoto: "alhambra_arches",
   backdropOpacity: 64,
-  creatorHandle: "@noorreel",
-  showHandle: false,
+  creatorHandle: DEFAULT_QARI_SIGNATURE,
+  showHandle: true,
   ambientPreset: "mosque_pad",
   ambientVolume: 14,
   voiceVolume: 140,

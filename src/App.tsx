@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   Box,
@@ -22,19 +22,35 @@ import {
   VolumeX,
   WifiOff,
 } from "lucide-react";
-import { ExportModal } from "./components/ExportModal";
-import { InstallAppModal } from "./components/InstallAppModal";
-import { LuxuryBackdropsModal } from "./components/LuxuryBackdropsModal";
-import { ProjectsView } from "./components/ProjectsView";
-import { QuranStudio } from "./components/QuranStudio";
-import { ThemeGallery } from "./components/ThemeGallery";
 import { ThemeThumbnail } from "./components/ThemeThumbnail";
-import { VoiceStudio } from "./components/VoiceStudio";
+
+const ExportModal = lazy(() =>
+  import("./components/ExportModal").then((m) => ({ default: m.ExportModal }))
+);
+const InstallAppModal = lazy(() =>
+  import("./components/InstallAppModal").then((m) => ({ default: m.InstallAppModal }))
+);
+const LuxuryBackdropsModal = lazy(() =>
+  import("./components/LuxuryBackdropsModal").then((m) => ({ default: m.LuxuryBackdropsModal }))
+);
+const ProjectsView = lazy(() =>
+  import("./components/ProjectsView").then((m) => ({ default: m.ProjectsView }))
+);
+const QuranStudio = lazy(() =>
+  import("./components/QuranStudio").then((m) => ({ default: m.QuranStudio }))
+);
+const ThemeGallery = lazy(() =>
+  import("./components/ThemeGallery").then((m) => ({ default: m.ThemeGallery }))
+);
+const VoiceStudio = lazy(() =>
+  import("./components/VoiceStudio").then((m) => ({ default: m.VoiceStudio }))
+);
 import { useOnlineStatus } from "./hooks/usePWAInstall";
 import {
   AMBIENT_PRESETS,
   ARABIC_FONTS,
   AYAT_ANIMATIONS,
+  DEFAULT_QARI_SIGNATURE,
   DEFAULT_SETTINGS,
   DEPTH_MOTIFS,
   LIGHT_EFFECTS,
@@ -48,6 +64,7 @@ import {
   LUXURY_BACKDROPS,
   resolveBackdrop,
 } from "./data/luxuryBackdrops";
+import { ALL_NATURE_CATEGORIES } from "./data/qudratiNatureWonders";
 import { RAMADAN_CATEGORIES } from "./data/ramadanThemes";
 import {
   BACKDROP_PHOTOS,
@@ -88,13 +105,20 @@ function loadInitialProjects(): VideoProject[] {
     if (!raw) return STARTER_PROJECTS;
     const parsed = JSON.parse(raw) as VideoProject[];
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed.map((p) => ({
-        ...p,
-        settings: {
-          ...DEFAULT_SETTINGS,
-          ...(p.settings || {}),
-        },
-      }));
+      return parsed.map((p) => {
+        const prevHandle = (p.settings?.creatorHandle || "").trim();
+        const isLegacyPlaceholder =
+          !prevHandle || prevHandle === "@noorreel" || prevHandle === "@yourchannel";
+        return {
+          ...p,
+          settings: {
+            ...DEFAULT_SETTINGS,
+            ...(p.settings || {}),
+            creatorHandle: isLegacyPlaceholder ? DEFAULT_QARI_SIGNATURE : prevHandle,
+            showHandle: isLegacyPlaceholder ? true : Boolean(p.settings?.showHandle),
+          },
+        };
+      });
     }
   } catch {
     // ignore corrupted storage
@@ -187,6 +211,8 @@ export default function App() {
   const [quickThemeSearch, setQuickThemeSearch] = useState("");
   const [quickThemeCol, setQuickThemeCol] = useState<ThemeCollection | "All">("Ramadan Specials");
   const [quickRamadanSub, setQuickRamadanSub] = useState<string>("All");
+  const [quickNatureSub, setQuickNatureSub] = useState<string>("All");
+  const [quickThemeLimit, setQuickThemeLimit] = useState<number>(12);
   const [audioStatusMsg, setAudioStatusMsg] = useState("");
   const [tilt3DEnabled, setTilt3DEnabled] = useState<boolean>(() => {
     if (typeof window !== "undefined" && window.matchMedia) {
@@ -654,16 +680,24 @@ export default function App() {
       ) {
         return false;
       }
+      if (
+        quickThemeCol === "Nature & Creation" &&
+        quickNatureSub !== "All" &&
+        t.natureCategory !== quickNatureSub
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.name.toLowerCase().includes(q) ||
         t.mood.toLowerCase().includes(q) ||
         t.arabicMotif.toLowerCase().includes(q) ||
         (t.ramadanCategory?.toLowerCase().includes(q) ?? false) ||
+        (t.natureCategory?.toLowerCase().includes(q) ?? false) ||
         t.collection.toLowerCase().includes(q)
       );
-    }).slice(0, 72);
-  }, [quickThemeSearch, quickThemeCol, quickRamadanSub, customThemes]);
+    }).slice(0, quickThemeLimit);
+  }, [quickThemeSearch, quickThemeCol, quickRamadanSub, quickNatureSub, quickThemeLimit, customThemes]);
 
   const handleGenerateRandomTheme = () => {
     const fresh = generateUniqueTheme(undefined, {
@@ -755,35 +789,59 @@ export default function App() {
       {/* Main Workspace Router */}
       <main className="flex-1 min-h-0 overflow-hidden">
         {view === "themes" && (
-          <ThemeGallery
-            selectedThemeId={activeProject.themeId}
-            customThemes={customThemes}
-            onAddCustomThemes={handleAddCustomThemes}
-            onSelectTheme={handleSelectTheme}
-          />
+          <Suspense
+            fallback={
+              <div className="h-full flex items-center justify-center text-xs text-[#9BA49E]">
+                Loading themes...
+              </div>
+            }
+          >
+            <ThemeGallery
+              selectedThemeId={activeProject.themeId}
+              customThemes={customThemes}
+              onAddCustomThemes={handleAddCustomThemes}
+              onSelectTheme={handleSelectTheme}
+            />
+          </Suspense>
         )}
 
         {view === "quran" && (
-          <QuranStudio
-            arabicFontFamily={getArabicFontPreset(activeProject.settings.arabicFont).family}
-            onApplyToVideo={handleQuranImport}
-          />
+          <Suspense
+            fallback={
+              <div className="h-full flex items-center justify-center text-xs text-[#9BA49E]">
+                Loading Quran Studio...
+              </div>
+            }
+          >
+            <QuranStudio
+              arabicFontFamily={getArabicFontPreset(activeProject.settings.arabicFont).family}
+              onApplyToVideo={handleQuranImport}
+            />
+          </Suspense>
         )}
 
         {view === "projects" && (
-          <ProjectsView
-            projects={projects}
-            activeProjectId={activeProject.id}
-            onOpenProject={(proj) => {
-              stopPlayback();
-              setActiveProjectId(proj.id);
-              setSelectedSlideIdx(0);
-              setCurrentTime(0);
-              setView("studio");
-            }}
-            onDeleteProject={handleDeleteProject}
-            onCreateNew={handleCreateProject}
-          />
+          <Suspense
+            fallback={
+              <div className="h-full flex items-center justify-center text-xs text-[#9BA49E]">
+                Loading projects...
+              </div>
+            }
+          >
+            <ProjectsView
+              projects={projects}
+              activeProjectId={activeProject.id}
+              onOpenProject={(proj) => {
+                stopPlayback();
+                setActiveProjectId(proj.id);
+                setSelectedSlideIdx(0);
+                setCurrentTime(0);
+                setView("studio");
+              }}
+              onDeleteProject={handleDeleteProject}
+              onCreateNew={handleCreateProject}
+            />
+          </Suspense>
         )}
 
         {view === "studio" && (
@@ -823,7 +881,7 @@ export default function App() {
                       type="text"
                       value={quickThemeSearch}
                       onChange={(e) => setQuickThemeSearch(e.target.value)}
-                      placeholder="Search Ramadan, Fanous, Qadr..."
+                      placeholder="Search Reef, Rainbow, Tulip, Ocean, Fanous..."
                       className="w-full px-3 py-2 text-xs bg-[#0B0F0E] border border-[#242E2A] rounded-lg text-[#EAE8E1] placeholder:text-[#6E7872] focus:border-[#C8A252] focus:outline-none"
                     />
 
@@ -832,6 +890,7 @@ export default function App() {
                       onChange={(e) => {
                         setQuickThemeCol(e.target.value as ThemeCollection | "All");
                         setQuickRamadanSub("All");
+                        setQuickNatureSub("All");
                       }}
                       className="w-full px-2.5 py-1.5 text-xs bg-[#0B0F0E] border border-[#242E2A] rounded-lg text-[#EAE8E1]"
                     >
@@ -840,7 +899,11 @@ export default function App() {
                       </option>
                       {THEME_COLLECTIONS.map((c) => (
                         <option key={c} value={c}>
-                          {c === "Ramadan Specials" ? "Ramadan Specials (400)" : c}
+                          {c === "Ramadan Specials"
+                            ? "Ramadan Specials (400)"
+                            : c === "Nature & Creation"
+                              ? "Nature & Creation (4,000+)"
+                              : c}
                         </option>
                       ))}
                     </select>
@@ -860,6 +923,21 @@ export default function App() {
                       </select>
                     )}
 
+                    {quickThemeCol === "Nature & Creation" && (
+                      <select
+                        value={quickNatureSub}
+                        onChange={(e) => setQuickNatureSub(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-[#0B0F0E] border border-[#242E2A] rounded-lg text-[#7EE8C0]"
+                      >
+                        <option value="All">All Qudrati Nature Categories (4,000+)</option>
+                        {ALL_NATURE_CATEGORIES.map((sub) => (
+                          <option key={sub} value={sub}>
+                            {sub} (100)
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
                     <div className="grid grid-cols-3 gap-2 pt-1">
                       {quickThemes.map((t) => (
                         <ThemeThumbnail
@@ -871,23 +949,48 @@ export default function App() {
                         />
                       ))}
                     </div>
+                    {quickThemes.length >= quickThemeLimit && quickThemeLimit < 72 && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickThemeLimit((n) => Math.min(72, n + 24))}
+                        className="w-full py-2 text-[11px] font-medium bg-[#141B18] border border-[#242E2A] hover:border-[#C8A252] text-[#C8A252] rounded-lg transition-colors"
+                      >
+                        Show More Themes
+                      </button>
+                    )}
                   </div>
                 )}
 
                 {studioTab === "quran" && (
-                  <QuranStudio
-                    compact
-                    arabicFontFamily={getArabicFontPreset(activeProject.settings.arabicFont).family}
-                    onApplyToVideo={handleQuranImport}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="py-8 text-center text-xs text-[#9BA49E]">
+                        Loading Quran Studio...
+                      </div>
+                    }
+                  >
+                    <QuranStudio
+                      compact
+                      arabicFontFamily={getArabicFontPreset(activeProject.settings.arabicFont).family}
+                      onApplyToVideo={handleQuranImport}
+                    />
+                  </Suspense>
                 )}
 
                 {studioTab === "voice" && (
-                  <VoiceStudio
-                    currentAudio={activeProject.masterAudio}
-                    onAttachAudio={handleAttachAudio}
-                    onApplySlides={handleApplySlidesFromScript}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="py-8 text-center text-xs text-[#9BA49E]">
+                        Loading Voice Studio...
+                      </div>
+                    }
+                  >
+                    <VoiceStudio
+                      currentAudio={activeProject.masterAudio}
+                      onAttachAudio={handleAttachAudio}
+                      onApplySlides={handleApplySlidesFromScript}
+                    />
+                  </Suspense>
                 )}
 
                 {studioTab === "slides" && (
@@ -1516,7 +1619,7 @@ export default function App() {
                           { key: "showTranslation", label: "Show Translation Caption" },
                           { key: "showReference", label: "Show Surah Reference" },
                           { key: "kenBurns", label: "Slow Camera Drift" },
-                          { key: "showHandle", label: "Show Channel Handle" },
+                          { key: "showHandle", label: "Show Islamic Name Signature" },
                         ] as const
                       ).map((t) => (
                         <label
@@ -1535,10 +1638,11 @@ export default function App() {
                       {activeProject.settings.showHandle && (
                         <input
                           type="text"
+                          dir="auto"
                           value={activeProject.settings.creatorHandle}
                           onChange={(e) => updateSettings({ creatorHandle: e.target.value })}
-                          placeholder="@yourchannel"
-                          className="w-full px-3 py-1.5 text-xs bg-[#0B0F0E] border border-[#242E2A] rounded-lg text-[#EAE8E1]"
+                          placeholder={DEFAULT_QARI_SIGNATURE}
+                          className="w-full px-3 py-1.5 text-sm bg-[#0B0F0E] border border-[#242E2A] rounded-lg text-[#F4D078]"
                         />
                       )}
                     </div>
@@ -1896,24 +2000,36 @@ export default function App() {
         </div>
       </nav>
 
-      <ExportModal
-        open={exportOpen}
-        onClose={() => setExportOpen(false)}
-        project={activeProject}
-        theme={activeTheme}
-      />
+      {exportOpen && (
+        <Suspense fallback={null}>
+          <ExportModal
+            open={exportOpen}
+            onClose={() => setExportOpen(false)}
+            project={activeProject}
+            theme={activeTheme}
+          />
+        </Suspense>
+      )}
 
-      <LuxuryBackdropsModal
-        open={backdropsModalOpen}
-        onClose={() => setBackdropsModalOpen(false)}
-        selectedBackdrop={activeProject.settings.backdropPhoto}
-        onSelectBackdrop={(id) => updateSettings({ backdropPhoto: id })}
-      />
+      {backdropsModalOpen && (
+        <Suspense fallback={null}>
+          <LuxuryBackdropsModal
+            open={backdropsModalOpen}
+            onClose={() => setBackdropsModalOpen(false)}
+            selectedBackdrop={activeProject.settings.backdropPhoto}
+            onSelectBackdrop={(id) => updateSettings({ backdropPhoto: id })}
+          />
+        </Suspense>
+      )}
 
-      <InstallAppModal
-        open={installModalOpen}
-        onClose={() => setInstallModalOpen(false)}
-      />
+      {installModalOpen && (
+        <Suspense fallback={null}>
+          <InstallAppModal
+            open={installModalOpen}
+            onClose={() => setInstallModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
