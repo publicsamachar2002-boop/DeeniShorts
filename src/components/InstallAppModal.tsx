@@ -117,7 +117,7 @@ export function InstallAppModal({ open, onClose }: InstallAppModalProps) {
               <li>Download <strong>NoorReel-Android-APK</strong> artifact and install on Android.</li>
             </ol>
             <p className="text-[11px] text-[#8B958F]">
-              Note: GitHub builds the live `.apk` in the cloud using Java 17 & Android SDK, so it requires no local setup.
+              Note: GitHub builds the live <span className="font-mono text-[#DFBF73]">NoorReel-debug.apk</span> in the cloud using Node 22, Java 21, and Capacitor 7 — download it from the Actions artifact after the green checkmark.
             </p>
           </div>
         </div>
