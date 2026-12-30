@@ -18,6 +18,68 @@ interface ExportModalProps {
   theme: IslamicTheme;
 }
 
+interface NoorReelAndroidBridge {
+  beginVideoSave: (fileName: string, mimeType: string) => string;
+  appendVideoChunk: (base64Chunk: string) => string;
+  finishVideoSave: () => string;
+}
+
+function getAndroidGalleryBridge(): NoorReelAndroidBridge | null {
+  if (typeof window === "undefined") return null;
+  const b = (window as unknown as { NoorReelAndroid?: NoorReelAndroidBridge }).NoorReelAndroid;
+  if (b && typeof b.beginVideoSave === "function" && typeof b.finishVideoSave === "function") {
+    return b;
+  }
+  return null;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+}
+
+async function saveBlobToAndroidGallery(
+  blob: Blob,
+  fileName: string,
+  mimeType: string
+): Promise<{ ok: boolean; location?: string; error?: string }> {
+  const bridge = getAndroidGalleryBridge();
+  if (!bridge) return { ok: false, error: "Android Gallery bridge unavailable." };
+  try {
+    const startRes = JSON.parse(bridge.beginVideoSave(fileName, mimeType)) as {
+      ok: boolean;
+      error?: string;
+    };
+    if (!startRes.ok) return startRes;
+
+    const chunkSize = 256 * 1024;
+    for (let offset = 0; offset < blob.size; offset += chunkSize) {
+      const slice = blob.slice(offset, Math.min(offset + chunkSize, blob.size));
+      const buf = new Uint8Array(await slice.arrayBuffer());
+      const chunkRes = JSON.parse(bridge.appendVideoChunk(uint8ToBase64(buf))) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!chunkRes.ok) return chunkRes;
+    }
+
+    return JSON.parse(bridge.finishVideoSave()) as {
+      ok: boolean;
+      location?: string;
+      error?: string;
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Could not save video to Gallery.",
+    };
+  }
+}
+
 function buildExportTimeline(
   slides: VideoSlide[],
   enforceOneMinute: boolean
@@ -91,6 +153,8 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [downloadExt, setDownloadExt] = useState("webm");
   const [savedDurationLabel, setSavedDurationLabel] = useState("");
+  const [galleryStatus, setGalleryStatus] = useState("");
+  const exportedBlobRef = useRef<{ blob: Blob; fileName: string; mimeType: string } | null>(null);
   const cancelRef = useRef(false);
 
   const hasPerSlideAudio = project.slides.some((s) => Boolean(s.audioUrl));
@@ -332,6 +396,28 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
       const url = URL.createObjectURL(finalBlob);
       setDownloadUrl(url);
       setSavedDurationLabel(formatMmSs(verifiedSec));
+
+      const safeName = project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "noorreel-short";
+      const fileName = `${safeName}-${formatMmSs(verifiedSec).replace(":", "m")}s.${finalExt}`;
+      const finalMime = finalExt === "mp4" ? "video/mp4" : "video/webm";
+      exportedBlobRef.current = { blob: finalBlob, fileName, mimeType: finalMime };
+      setGalleryStatus("");
+
+      const galleryBridge = getAndroidGalleryBridge();
+      if (galleryBridge) {
+        setStatusText("Saving video to Android Gallery...");
+        const saved = await saveBlobToAndroidGallery(finalBlob, fileName, finalMime);
+        if (saved.ok) {
+          setGalleryStatus(`Saved to Gallery: ${saved.location || "Movies/NoorReel/" + fileName}`);
+          setStatusText(`Saved to Gallery (${formatMmSs(verifiedSec)})!`);
+        } else {
+          setError(saved.error || "Could not save video to Gallery. Please try Save Again.");
+          setStatusText("Ready to save.");
+        }
+        setExporting(false);
+        return;
+      }
+
       setStatusText(
         finalExt === "mp4"
           ? `Ready: Universal MP4 (${formatMmSs(verifiedSec)}) for Gallery.`
@@ -341,8 +427,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
 
       const a = document.createElement("a");
       a.href = url;
-      const safeName = project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "noorreel-short";
-      a.download = `${safeName}-${formatMmSs(verifiedSec).replace(":", "m")}s.${finalExt}`;
+      a.download = fileName;
       a.click();
     } catch (err) {
       audioEngine.stopAll();
@@ -500,15 +585,48 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
             </p>
           )}
 
-          {downloadUrl && !exporting && (
-            <a
-              href={downloadUrl}
-              download={`${project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "noorreel"}.${downloadExt}`}
+          {galleryStatus && !exporting && (
+            <p className="text-xs text-[#9CE2B1] bg-[#102619] border border-[#2C6442] rounded-lg p-3">
+              {galleryStatus}
+            </p>
+          )}
+
+          {downloadUrl && !exporting && getAndroidGalleryBridge() ? (
+            <button
+              type="button"
+              onClick={() => {
+                const payload = exportedBlobRef.current;
+                if (!payload) return;
+                setError("");
+                void saveBlobToAndroidGallery(payload.blob, payload.fileName, payload.mimeType).then(
+                  (res) => {
+                    if (res.ok) {
+                      setGalleryStatus(
+                        `Saved to Gallery: ${res.location || "Movies/NoorReel/" + payload.fileName}`
+                      );
+                    } else {
+                      setError(res.error || "Could not save video to Gallery.");
+                    }
+                  }
+                );
+              }}
               className="flex items-center justify-center gap-2 w-full py-2.5 text-sm font-medium bg-[#1E2924] text-[#F4F1E8] border border-[#3C5047] rounded-lg hover:bg-[#27362F] transition-colors"
             >
               <Download className="w-4 h-4 text-[#C8A252]" />
-              Download Again ({savedDurationLabel} · .{downloadExt})
-            </a>
+              Save to Gallery Again ({savedDurationLabel} · .{downloadExt})
+            </button>
+          ) : (
+            downloadUrl &&
+            !exporting && (
+              <a
+                href={downloadUrl}
+                download={`${project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "noorreel"}.${downloadExt}`}
+                className="flex items-center justify-center gap-2 w-full py-2.5 text-sm font-medium bg-[#1E2924] text-[#F4F1E8] border border-[#3C5047] rounded-lg hover:bg-[#27362F] transition-colors"
+              >
+                <Download className="w-4 h-4 text-[#C8A252]" />
+                Download Again ({savedDurationLabel} · .{downloadExt})
+              </a>
+            )
           )}
         </div>
 

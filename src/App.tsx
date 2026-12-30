@@ -688,7 +688,7 @@ export default function App() {
   return (
     <div className="h-screen w-screen flex flex-col studio-3d-shell text-[#EAE8E1] overflow-hidden">
       {/* Compact Minimal 3D Top Bar — Navigation & Categories moved cleanly to Bottom Dock */}
-      <header className="h-14 shrink-0 flex items-center justify-between gap-4 px-5 border-b border-[#212B27] studio-3d-topbar z-20">
+      <header className="min-h-14 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 shrink-0 flex items-center justify-between gap-4 px-5 border-b border-[#212B27] studio-3d-topbar z-20">
         <button
           type="button"
           onClick={() => setView("studio")}
