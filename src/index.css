@@ -1,0 +1,259 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-arabic: "Amiri", "Traditional Arabic", serif;
+  --font-urdu: "Noto Nastaliq Urdu", "Amiri", serif;
+  --font-hindi: "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #0a0d0c;
+    color: #eae8e1;
+    font-family: var(--font-sans);
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    outline-color: #c8a252;
+  }
+}
+
+/* Quiet refined dark studio scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #28322e;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4842;
+}
+
+/* Custom studio range input */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  background: #28322e;
+  border-radius: 999px;
+  cursor: pointer;
+}
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #c8a252;
+  border: 2px solid #0a0d0c;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+input[type="range"].studio-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #c8a252;
+  border: 2px solid #0a0d0c;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Full Tactile 3D Studio Design System */
+.studio-3d-shell {
+  background:
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(200, 162, 82, 0.09) 0%, transparent 65%),
+    radial-gradient(circle at 12% 90%, rgba(30, 82, 62, 0.16) 0%, transparent 50%),
+    radial-gradient(circle at 88% 85%, rgba(24, 58, 72, 0.14) 0%, transparent 50%),
+    linear-gradient(180deg, #101613 0%, #090c0b 48%, #040605 100%);
+}
+
+.studio-3d-topbar {
+  background: linear-gradient(180deg, rgba(24, 33, 29, 0.96) 0%, rgba(12, 17, 15, 0.96) 100%);
+  backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.studio-3d-dock {
+  background: linear-gradient(180deg, rgba(22, 30, 27, 0.95) 0%, rgba(9, 13, 11, 0.98) 100%);
+  backdrop-filter: blur(22px);
+  border-top: 1px solid rgba(200, 162, 82, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 -14px 40px rgba(0, 0, 0, 0.68),
+    0 -2px 12px rgba(200, 162, 82, 0.06);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.studio-3d-dock-pill {
+  background: linear-gradient(180deg, rgba(28, 39, 34, 0.96) 0%, rgba(12, 17, 15, 0.98) 100%);
+  border: 1px solid rgba(200, 162, 82, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.5),
+    0 18px 42px -6px rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(0, 0, 0, 0.6);
+  transform: perspective(1000px) rotateX(2deg);
+}
+
+.studio-3d-nav-btn {
+  position: relative;
+  transform-style: preserve-3d;
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    background 180ms ease,
+    color 180ms ease;
+}
+
+.studio-3d-nav-btn:hover {
+  transform: translateY(-2px);
+}
+
+.studio-3d-nav-btn-active {
+  background: linear-gradient(180deg, #27342e 0%, #161f1b 100%);
+  color: #f6e7bf;
+  border: 1px solid rgba(200, 162, 82, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 210, 0.25),
+    0 8px 18px -6px rgba(0, 0, 0, 0.72),
+    0 0 16px -4px rgba(200, 162, 82, 0.35);
+  transform: translateY(-3px);
+}
+
+.studio-3d-chip {
+  background: linear-gradient(180deg, #1a231f 0%, #0f1512 100%);
+  border: 1px solid #26322d;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 10px rgba(0, 0, 0, 0.42);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.studio-3d-chip:hover {
+  transform: translateY(-1.5px);
+  border-color: rgba(200, 162, 82, 0.5);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 16px rgba(0, 0, 0, 0.56);
+}
+
+.studio-3d-panel {
+  background: linear-gradient(180deg, #141c19 0%, #0c110f 100%);
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    16px 0 42px rgba(0, 0, 0, 0.52);
+}
+
+.studio-3d-well {
+  background: linear-gradient(180deg, #070a09 0%, #0e1412 100%);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.studio-3d-modal {
+  background: linear-gradient(180deg, #151e1a 0%, #0b100e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 36px 90px -12px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(200, 162, 82, 0.2);
+}
+
+.studio-3d-card {
+  background: linear-gradient(180deg, #19221e 0%, #0e1412 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 12px 26px -10px rgba(0, 0, 0, 0.72);
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+  transform-style: preserve-3d;
+}
+
+.studio-3d-card:hover {
+  transform: perspective(900px) translateY(-4px) rotateX(3deg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 22px 38px -10px rgba(0, 0, 0, 0.84),
+    0 0 0 1px rgba(200, 162, 82, 0.42);
+}
+
+.studio-3d-btn-gold {
+  background: linear-gradient(180deg, #e5c67a 0%, #c8a252 52%, #9d782f 100%);
+  color: #110e08;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 228, 0.65),
+    inset 0 -2px 0 rgba(82, 56, 14, 0.55),
+    0 8px 20px -4px rgba(200, 162, 82, 0.48),
+    0 3px 6px rgba(0, 0, 0, 0.55);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.studio-3d-btn-gold:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.78),
+    inset 0 -2px 0 rgba(82, 56, 14, 0.55),
+    0 12px 26px -4px rgba(200, 162, 82, 0.6),
+    0 4px 8px rgba(0, 0, 0, 0.6);
+}
+
+.studio-3d-btn-gold:active {
+  transform: translateY(1px);
+}
+
+.studio-3d-stage {
+  perspective: 1400px;
+}
+
+.studio-3d-viewport {
+  transform-style: preserve-3d;
+  box-shadow:
+    0 36px 80px -12px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(200, 162, 82, 0.28),
+    0 0 50px -18px rgba(200, 162, 82, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.studio-3d-floor-glow {
+  background: radial-gradient(ellipse at center, rgba(200, 162, 82, 0.22) 0%, transparent 68%);
+}
