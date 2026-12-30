@@ -256,7 +256,7 @@ export interface ProjectSettings {
   showHandle: boolean;
   ambientPreset: AmbientPresetId;
   ambientVolume: number; // 0..100
-  voiceVolume: number; // 0..100
+  voiceVolume: number; // 0..200 (100 = normal, up to 200 = studio boost)
 }
 
 export interface AudioTrackAsset {

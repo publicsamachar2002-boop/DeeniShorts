@@ -7,6 +7,7 @@ import {
   VOICE_STYLES,
 } from "../data/presets";
 import { audioEngine } from "../utils/audioEngine";
+import { isNativeCapacitorApp } from "../utils/quranClient";
 import { AudioTrackAsset, VideoSlide } from "../types";
 
 interface VoiceStudioProps {
@@ -34,6 +35,12 @@ export function VoiceStudio({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleGenerateScript = async (customTopic?: string) => {
+    if (isNativeCapacitorApp()) {
+      setError(
+        "AI Script writer requires the online web studio. In the Android APK, use all 114 Quran Surahs (22 Qaris) or Upload Audio!"
+      );
+      return;
+    }
     const topic = (customTopic || scriptTopic || "Sabr and hope in difficult times").trim();
     setError("");
     setGeneratingScript(true);
@@ -75,6 +82,12 @@ export function VoiceStudio({
   };
 
   const handleGenerateVoice = async () => {
+    if (isNativeCapacitorApp()) {
+      setError(
+        "AI Voiceover runs on the web studio server. In this APK, use the Quran tab (22 famous Qaris work offline/direct!) or Upload your own MP3/WAV."
+      );
+      return;
+    }
     if (!text.trim()) {
       setError("Enter narration text first.");
       return;

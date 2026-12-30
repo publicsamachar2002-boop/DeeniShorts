@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Pause, Play, Plus, Search } from "lucide-react";
 import { QURAN_RECITERS, QURAN_TRANSLATIONS } from "../data/presets";
 import { audioEngine } from "../utils/audioEngine";
+import { fetchAllSurahs, fetchSurahAyahs, resolvePlayableAudioUrl } from "../utils/quranClient";
 import { AudioTrackAsset, AyahEntry, SurahSummary, VideoSlide } from "../types";
 
 interface QuranStudioProps {
@@ -31,21 +32,38 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
   const [playingAyahNum, setPlayingAyahNum] = useState<number | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
+  const loadSurahDirectory = async () => {
+    setLoadingSurahs(true);
+    setError("");
+    try {
+      const list = await fetchAllSurahs();
+      setSurahs(list);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not load Surahs. Please check internet connection."
+      );
+    } finally {
+      setLoadingSurahs(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     setLoadingSurahs(true);
-    fetch("/api/quran/surahs")
-      .then((res) => res.json())
-      .then((data: { surahs?: SurahSummary[]; error?: string }) => {
+    fetchAllSurahs()
+      .then((list) => {
         if (!active) return;
-        if (data.error || !data.surahs) {
-          setError(data.error || "Could not load Surahs.");
-        } else {
-          setSurahs(data.surahs);
-        }
+        setSurahs(list);
       })
-      .catch(() => {
-        if (active) setError("Network issue while fetching Surah list.");
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not load Surahs. Please check internet connection."
+        );
       })
       .finally(() => {
         if (active) setLoadingSurahs(false);
@@ -53,6 +71,7 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
     return () => {
       active = false;
       previewAudioRef.current?.pause();
+      audioEngine.stopVoice();
     };
   }, []);
 
@@ -60,28 +79,22 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
     setLoadingAyahs(true);
     setError("");
     try {
-      const qs = new URLSearchParams({
-        surah: String(sNum),
-        from: String(from),
-        to: String(to),
+      const data = await fetchSurahAyahs({
+        surah: sNum,
+        from,
+        to,
         reciter: rec,
         translation: tr,
       });
-      const res = await fetch(`/api/quran/ayahs?${qs.toString()}`);
-      const data = (await res.json()) as {
-        surah?: SurahSummary;
-        ayahs?: AyahEntry[];
-        error?: string;
-      };
-      if (!res.ok || data.error) {
-        setError(data.error || "Failed to load ayahs.");
-        setAyahs([]);
-      } else {
-        setSurahMeta(data.surah || null);
-        setAyahs(data.ayahs || []);
-      }
-    } catch {
-      setError("Could not reach the Quran service. Please retry.");
+      setSurahMeta(data.surah);
+      setAyahs(data.ayahs);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not reach the Quran service. Please retry."
+      );
+      setAyahs([]);
     } finally {
       setLoadingAyahs(false);
     }
@@ -117,23 +130,40 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
     if (!ayah.audioUrl) return;
     if (playingAyahNum === ayah.numberInSurah) {
       previewAudioRef.current?.pause();
+      audioEngine.stopVoice();
       setPlayingAyahNum(null);
       return;
     }
-    if (!previewAudioRef.current) {
-      previewAudioRef.current = new Audio();
-      previewAudioRef.current.addEventListener("ended", () => setPlayingAyahNum(null));
-      previewAudioRef.current.addEventListener("error", () => {
-        setPlayingAyahNum(null);
-        setError("Could not stream audio for this reciter. Try Mishary Alafasy.");
-      });
-    }
-    const proxied = `/api/quran/audio?url=${encodeURIComponent(ayah.audioUrl)}`;
-    previewAudioRef.current.src = proxied;
-    void previewAudioRef.current.play().catch(() => {
-      setPlayingAyahNum(null);
-    });
+
+    previewAudioRef.current?.pause();
+    setError("");
+    const directUrl = resolvePlayableAudioUrl(ayah.audioUrl);
     setPlayingAyahNum(ayah.numberInSurah);
+
+    void audioEngine
+      .playPreview(directUrl, 145, () => {
+        setPlayingAyahNum(null);
+      })
+      .catch(() => {
+        // Fallback to native HTMLAudioElement if decodeAudioData fails on device
+        if (!previewAudioRef.current) {
+          previewAudioRef.current = new Audio();
+          previewAudioRef.current.preload = "auto";
+          previewAudioRef.current.volume = 1.0;
+          previewAudioRef.current.addEventListener("ended", () => setPlayingAyahNum(null));
+          previewAudioRef.current.addEventListener("error", () => {
+            setPlayingAyahNum(null);
+            setError("Audio could not play. Please check internet or try another Qari.");
+          });
+        }
+        previewAudioRef.current.volume = 1.0;
+        previewAudioRef.current.src = directUrl;
+        previewAudioRef.current.load();
+        void previewAudioRef.current.play().catch(() => {
+          setPlayingAyahNum(null);
+          setError("Tap play again or check phone media volume.");
+        });
+      });
   };
 
   const handleUseAll = async () => {
@@ -152,10 +182,8 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
         const chunk = ayahs.slice(i, i + batchSize);
         const built = await Promise.all(
           chunk.map(async (a) => {
-            const proxied = a.audioUrl
-              ? `/api/quran/audio?url=${encodeURIComponent(a.audioUrl)}`
-              : undefined;
-            const realDur = proxied ? await audioEngine.probeDuration(proxied) : 0;
+            const directAudio = a.audioUrl ? resolvePlayableAudioUrl(a.audioUrl) : undefined;
+            const realDur = directAudio ? await audioEngine.probeDuration(directAudio) : 0;
             const fallbackDur = Math.max(4.5, Math.round(a.arabic.length / 9));
             return {
               id: `quran-${surahMeta.number}-${a.numberInSurah}-${Date.now()}`,
@@ -163,7 +191,7 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
               translation: a.translation,
               reference: `Surah ${surahMeta.englishName} ${surahMeta.number}:${a.numberInSurah}`,
               duration: realDur > 1 ? Number((realDur + 0.35).toFixed(1)) : fallbackDur,
-              audioUrl: proxied,
+              audioUrl: directAudio,
             };
           })
         );
@@ -204,11 +232,9 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
     setLoadingAyahs(true);
     const reciterLabel =
       QURAN_RECITERS.find((r) => r.id === reciter)?.name || "Quran Recitation";
-    const proxied = a.audioUrl
-      ? `/api/quran/audio?url=${encodeURIComponent(a.audioUrl)}`
-      : "";
+    const directAudio = a.audioUrl ? resolvePlayableAudioUrl(a.audioUrl) : "";
     try {
-      const realDur = proxied ? await audioEngine.probeDuration(proxied) : 0;
+      const realDur = directAudio ? await audioEngine.probeDuration(directAudio) : 0;
       const duration =
         realDur > 1
           ? Number((realDur + 0.35).toFixed(1))
@@ -222,15 +248,15 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
             translation: a.translation,
             reference: `Surah ${surahMeta.englishName} ${surahMeta.number}:${a.numberInSurah}`,
             duration,
-            audioUrl: proxied || undefined,
+            audioUrl: directAudio || undefined,
           },
         ],
-        masterAudio: proxied
+        masterAudio: directAudio
           ? {
               id: `audio-q-${a.number}-${Date.now()}`,
               label: `${surahMeta.englishName} ${a.numberInSurah} · ${reciterLabel}`,
               source: "quran",
-              url: proxied,
+              url: directAudio,
               duration,
               mimeType: "audio/mpeg",
             }
@@ -396,7 +422,19 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
         </div>
 
         {error && (
-          <p className="text-[11px] text-[#E58A7E] bg-[#2B1715] rounded-lg p-2.5">{error}</p>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#E58A7E] bg-[#2B1715] rounded-lg p-2.5">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => {
+                void loadSurahDirectory();
+                void loadAyahs(selectedSurah, fromAyah, toAyah, reciter, translation);
+              }}
+              className="px-2 py-1 text-[10px] font-medium bg-[#3D221F] text-[#FFD8D2] rounded shrink-0"
+            >
+              Retry
+            </button>
+          </div>
         )}
 
         <button
@@ -669,9 +707,22 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
           </div>
 
           {error && (
-            <p className="mt-4 text-xs text-[#E58A7E] bg-[#2B1715] border border-[#522B27] rounded-lg p-3">
-              {error}
-            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#E58A7E] bg-[#2B1715] border border-[#522B27] rounded-lg p-3">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (surahs.length === 0) {
+                    void loadSurahDirectory();
+                  } else {
+                    void loadAyahs(selectedSurah, fromAyah, toAyah, reciter, translation);
+                  }
+                }}
+                className="px-2.5 py-1 text-[11px] font-medium bg-[#3F201D] border border-[#723832] rounded text-[#FFD4CE] hover:bg-[#4F2824] shrink-0"
+              >
+                Retry
+              </button>
+            </div>
           )}
 
           {loadingAyahs ? (

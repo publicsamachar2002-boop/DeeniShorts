@@ -322,8 +322,8 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   creatorHandle: "@noorreel",
   showHandle: false,
   ambientPreset: "mosque_pad",
-  ambientVolume: 28,
-  voiceVolume: 95,
+  ambientVolume: 14,
+  voiceVolume: 140,
 };
 
 export const QURAN_RECITERS: Array<{ id: string; name: string; style: string; featured?: boolean }> = [

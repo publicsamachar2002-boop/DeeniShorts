@@ -1,4 +1,5 @@
 import { AmbientPresetId } from "../types";
+import { resolvePlayableAudioUrl } from "./quranClient";
 
 // 100% copyright-free Web Audio AudioBuffer engine.
 // Decodes AI TTS WAV, uploaded MP3/WAV, and proxied Quran recitation MP3 into
@@ -24,6 +25,7 @@ export class StudioAudioEngine {
   private currentAmbient: AmbientPresetId = "none";
   private spectrumData: Uint8Array = new Uint8Array(64);
   private keepAliveOsc: OscillatorNode | null = null;
+  private previewGeneration = 0;
 
   ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -32,21 +34,37 @@ export class StudioAudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 1;
+      this.masterGain.gain.value = 1.0;
 
       this.ambientGain = this.ctx.createGain();
-      this.ambientGain.gain.value = 0.28;
+      this.ambientGain.gain.value = 0.16;
 
       this.voiceGain = this.ctx.createGain();
-      this.voiceGain.gain.value = 1.0;
+      this.voiceGain.gain.value = 1.65;
 
-      // Subtle compressor keeps voice crisp & prevents clipping when layered with ambient
-      const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.value = -12;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 3;
-      compressor.attack.value = 0.005;
-      compressor.release.value = 0.12;
+      // Studio vocal chain so Qari recitation sounds loud, crisp & warm on Android speakers
+      const voiceHighpass = this.ctx.createBiquadFilter();
+      voiceHighpass.type = "highpass";
+      voiceHighpass.frequency.value = 65;
+
+      const voicePresence = this.ctx.createBiquadFilter();
+      voicePresence.type = "peaking";
+      voicePresence.frequency.value = 2600;
+      voicePresence.Q.value = 0.9;
+      voicePresence.gain.value = 3.5;
+
+      const voiceWarmth = this.ctx.createBiquadFilter();
+      voiceWarmth.type = "lowshelf";
+      voiceWarmth.frequency.value = 180;
+      voiceWarmth.gain.value = 1.8;
+
+      // Clean makeup limiter prevents clipping even at 200% voice boost
+      const limiter = this.ctx.createDynamicsCompressor();
+      limiter.threshold.value = -2.5;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.09;
 
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 128;
@@ -56,18 +74,21 @@ export class StudioAudioEngine {
       this.streamDest = this.ctx.createMediaStreamDestination();
 
       this.ambientGain.connect(this.masterGain);
-      this.voiceGain.connect(this.masterGain);
-      this.masterGain.connect(compressor);
-      compressor.connect(this.analyser);
+      this.voiceGain.connect(voiceHighpass);
+      voiceHighpass.connect(voiceWarmth);
+      voiceWarmth.connect(voicePresence);
+      voicePresence.connect(this.masterGain);
+      this.masterGain.connect(limiter);
+      limiter.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
-      compressor.connect(this.streamDest);
+      limiter.connect(this.streamDest);
     }
     return this.ctx;
   }
 
   async resumeContext(): Promise<AudioContext> {
     const ctx = this.ensureContext();
-    if (ctx.state === "suspended") {
+    if (ctx.state === "suspended" || (ctx.state as string) === "interrupted") {
       try {
         await ctx.resume();
       } catch {
@@ -79,16 +100,19 @@ export class StudioAudioEngine {
 
   setVolumes(voicePercent: number, ambientPercent: number) {
     if (this.voiceGain && this.ctx) {
-      const target = Math.max(0, Math.min(1.5, voicePercent / 100));
-      this.voiceGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
+      // Scale with clean +1.35x studio presence baseline so mobile speakers sound loud & clear
+      const normalized = Math.max(0, Math.min(2.0, voicePercent / 100));
+      const target = normalized === 0 ? 0 : normalized * 1.35;
+      this.voiceGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
     }
     if (this.ambientGain && this.ctx) {
-      const target = Math.max(0, Math.min(1, ambientPercent / 100)) * 0.55;
+      const target = Math.max(0, Math.min(1, ambientPercent / 100)) * 0.36;
       this.ambientGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
     }
   }
 
-  async decodeUrlToBuffer(url: string): Promise<AudioBuffer> {
+  async decodeUrlToBuffer(rawUrl: string): Promise<AudioBuffer> {
+    const url = resolvePlayableAudioUrl(rawUrl);
     if (!url) throw new Error("Empty audio URL");
     const cached = this.bufferCache.get(url);
     if (cached) return cached;
@@ -132,6 +156,7 @@ export class StudioAudioEngine {
   }
 
   stopVoice() {
+    this.previewGeneration += 1;
     for (const src of this.activeVoiceSources) {
       try {
         src.stop();
@@ -145,6 +170,36 @@ export class StudioAudioEngine {
       }
     }
     this.activeVoiceSources = [];
+  }
+
+  /**
+   * Plays a single recitation preview through the boosted studio EQ + limiter chain
+   * so Quran Studio previews sound just as loud and clear on Android speakers as exports.
+   */
+  async playPreview(
+    rawUrl: string,
+    voiceVolumePercent = 140,
+    onEnded?: () => void
+  ): Promise<void> {
+    const ctx = await this.resumeContext();
+    this.stopVoice();
+    const myGen = this.previewGeneration;
+    this.setVolumes(voiceVolumePercent, 0);
+
+    const buffer = await this.decodeUrlToBuffer(rawUrl);
+    if (this.previewGeneration !== myGen || !this.voiceGain) return;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.voiceGain);
+    source.onended = () => {
+      this.activeVoiceSources = this.activeVoiceSources.filter((s) => s !== source);
+      if (this.previewGeneration === myGen) {
+        onEnded?.();
+      }
+    };
+    this.activeVoiceSources.push(source);
+    source.start(0);
   }
 
   /**
@@ -252,7 +307,7 @@ export class StudioAudioEngine {
     if (preset === this.currentAmbient && this.ambientCleanup) {
       if (this.ambientGain && this.ctx) {
         this.ambientGain.gain.setTargetAtTime(
-          (ambientPercent / 100) * 0.55,
+          Math.max(0, Math.min(1, ambientPercent / 100)) * 0.36,
           this.ctx.currentTime,
           0.08
         );
@@ -268,7 +323,7 @@ export class StudioAudioEngine {
     const ctx = this.ensureContext();
     if (!this.ambientGain) return;
     this.ambientGain.gain.setTargetAtTime(
-      (ambientPercent / 100) * 0.55,
+      Math.max(0, Math.min(1, ambientPercent / 100)) * 0.36,
       ctx.currentTime,
       0.1
     );

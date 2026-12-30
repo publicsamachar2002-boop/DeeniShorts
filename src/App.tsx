@@ -281,6 +281,21 @@ export default function App() {
     );
   }, [muted, activeProject.settings.voiceVolume, activeProject.settings.ambientVolume]);
 
+  // Unlock Web Audio on first user gesture so Android APK WebView never stays muted/suspended
+  useEffect(() => {
+    const unlock = () => {
+      void audioEngine.resumeContext();
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true, once: true });
+    window.addEventListener("touchstart", unlock, { passive: true, once: true });
+    window.addEventListener("click", unlock, { passive: true, once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
+      window.removeEventListener("click", unlock);
+    };
+  }, []);
+
   const updateActiveProject = useCallback(
     (updater: (prev: VideoProject) => VideoProject) => {
       setProjects((prev) =>
@@ -1542,9 +1557,9 @@ export default function App() {
                       </p>
                     </div>
 
-                    {activeProject.masterAudio && (
-                      <div className="p-3 bg-[#0B0F0E] border border-[#242E2A] rounded-lg space-y-2">
-                        <div className="flex items-center justify-between gap-2">
+                    <div className="p-3 bg-[#0B0F0E] border border-[#242E2A] rounded-lg space-y-2.5">
+                      {activeProject.masterAudio && (
+                        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#1A2320]">
                           <span className="text-xs text-[#EAE8E1] truncate">
                             {activeProject.masterAudio.label}
                           </span>
@@ -1556,26 +1571,31 @@ export default function App() {
                             Remove
                           </button>
                         </div>
-                        <div>
-                          <div className="flex justify-between text-[11px] mb-1">
-                            <span className="text-[#8B958F]">Voice / Recitation Volume</span>
-                            <span className="font-mono tabular-nums text-[#C8A252]">
-                              {activeProject.settings.voiceVolume}%
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={activeProject.settings.voiceVolume}
-                            onChange={(e) =>
-                              updateSettings({ voiceVolume: Number(e.target.value) })
-                            }
-                            className="w-full studio-slider"
-                          />
+                      )}
+                      <div>
+                        <div className="flex justify-between text-[11px] mb-1">
+                          <span className="text-[#EAE8E1]">Voice / Recitation Boost</span>
+                          <span className="font-mono tabular-nums text-[#C8A252]">
+                            {activeProject.settings.voiceVolume}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={200}
+                          step={5}
+                          value={activeProject.settings.voiceVolume}
+                          onChange={(e) =>
+                            updateSettings({ voiceVolume: Number(e.target.value) })
+                          }
+                          className="w-full studio-slider"
+                        />
+                        <div className="flex justify-between text-[10px] text-[#7D8781] mt-1">
+                          <span>Normal 100%</span>
+                          <span>Studio Loud 140–200%</span>
                         </div>
                       </div>
-                    )}
+                    </div>
 
                     <div className="space-y-1.5">
                       <label className="block text-[11px] text-[#9BA49E]">
