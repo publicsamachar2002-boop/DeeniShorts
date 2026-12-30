@@ -6,7 +6,7 @@ on:
     branches: [main, master]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -28,22 +28,37 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install dependencies & build web bundle
         run: |
           npm install --legacy-peer-deps
           npm run build
+          test -f dist/index.html
 
-      - name: Install pinned Capacitor 7 & scaffold Android project
+      - name: Install Capacitor 7.6.11 & scaffold Android project
         run: |
           npm install --no-save --legacy-peer-deps @capacitor/core@7.6.11 @capacitor/cli@7.6.11 @capacitor/android@7.6.11
           rm -rf android
           npx cap add android
           npx cap sync android
 
-      - name: Copy NoorReel app icon into Android mipmap (safe)
+      - name: Configure pre-installed Android SDK (API 35)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK at: $SDK_DIR"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_DIR" > android/local.properties
+          SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$SDK_DIR/tools/bin/sdkmanager"
+          fi
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          fi
+          echo "org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8" >> android/gradle.properties
+
+      - name: Copy NoorReel launcher icon (safe)
         run: |
           if [ -f "public/pwa-192x192.png" ]; then
             for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
@@ -59,7 +74,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare downloadable APK file
+      - name: Prepare NoorReel-debug.apk
         run: |
           mkdir -p apk-out
           cp android/app/build/outputs/apk/debug/app-debug.apk apk-out/NoorReel-debug.apk
@@ -72,3 +87,13 @@ jobs:
           path: apk-out/NoorReel-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish direct APK download on GitHub Releases
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: NoorReel Android APK (Direct Download)
+          body: Download **NoorReel-debug.apk** directly below and tap to install on Android (allow "Install from unknown sources" if asked).
+          make_latest: "true"
+          files: apk-out/NoorReel-debug.apk
