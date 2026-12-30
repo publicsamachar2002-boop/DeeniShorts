@@ -26,7 +26,14 @@ interface NoorReelGalleryPluginAPI {
     durationMs: number;
     width: number;
     height: number;
-  }) => Promise<{ ok: boolean; location?: string; uri?: string; bytes?: number }>;
+  }) => Promise<{
+    ok: boolean;
+    location?: string;
+    uri?: string;
+    bytes?: number;
+    realDurationMs?: number;
+  }>;
+  setKeepScreenOn?: (opts: { enabled: boolean }) => Promise<{ ok: boolean }>;
   openLastVideo?: () => Promise<{ ok: boolean }>;
   shareLastVideo?: () => Promise<{ ok: boolean }>;
 }
@@ -65,7 +72,13 @@ async function saveBlobToAndroidGallery(
   mimeType: string,
   meta: { durationMs: number; width: number; height: number },
   onProgress?: (pct: number) => void
-): Promise<{ ok: boolean; location?: string; error?: string }> {
+): Promise<{
+  ok: boolean;
+  location?: string;
+  realDurationMs?: number;
+  bytes?: number;
+  error?: string;
+}> {
   const plugin = getNativeGalleryPlugin();
   if (!plugin) {
     return {
@@ -95,7 +108,12 @@ async function saveBlobToAndroidGallery(
       width: Math.round(meta.width),
       height: Math.round(meta.height),
     });
-    return { ok: Boolean(res?.ok), location: res?.location };
+    return {
+      ok: Boolean(res?.ok),
+      location: res?.location,
+      realDurationMs: res?.realDurationMs,
+      bytes: res?.bytes,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -187,6 +205,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
     height: number;
   } | null>(null);
   const cancelRef = useRef(false);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const hasPerSlideAudio = project.slides.some((s) => Boolean(s.audioUrl));
   const { timelineSlides, totalDuration } = useMemo(
@@ -226,22 +245,36 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
     setStatusText("Decoding audio & preparing 3D canvas...");
 
     const { width, height } = getCanvasDimensions(project.settings.aspectRatio, quality);
-    const canvas = document.createElement("canvas");
+    // Use the visible live preview <canvas> inside the modal so Android WebView
+    // ALWAYS composites every frame cleanly without culling or throttling at ~5s!
+    const canvas = previewCanvasRef.current || document.createElement("canvas");
+    const createdTempCanvas = canvas !== previewCanvasRef.current;
     canvas.width = width;
     canvas.height = height;
-    // Attach canvas to DOM during export so Android System WebView never throttles captureStream()
-    canvas.setAttribute("aria-hidden", "true");
-    canvas.className = "fixed -left-[9999px] top-0 pointer-events-none opacity-[0.01]";
-    document.body.appendChild(canvas);
+    if (createdTempCanvas) {
+      document.body.appendChild(canvas);
+    }
     const ctx = canvas.getContext("2d");
     if (!ctx) {
-      canvas.remove();
+      if (createdTempCanvas) canvas.remove();
       setError("Your browser could not initialize the video canvas.");
       setExporting(false);
       return;
     }
 
+    let wakeLock: { release?: () => Promise<void> } | null = null;
     try {
+      void getNativeGalleryPlugin()?.setKeepScreenOn?.({ enabled: true });
+      try {
+        const nav = navigator as unknown as {
+          wakeLock?: { request: (type: string) => Promise<{ release?: () => Promise<void> }> };
+        };
+        if (nav.wakeLock?.request) {
+          wakeLock = await nav.wakeLock.request("screen");
+        }
+      } catch {
+        // ignore if unsupported
+      }
       const bp = resolveBackdrop(project.settings.backdropPhoto);
       if (bp?.src) {
         const img = preloadBackdrop(bp.src);
@@ -321,7 +354,11 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
       drawFrameAt(0);
 
       const videoStream = canvas.captureStream(30);
-      const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+      const videoTracks = videoStream.getVideoTracks();
+      const primaryVideoTrack = videoTracks[0] as
+        | (MediaStreamTrack & { requestFrame?: () => void })
+        | undefined;
+      const combinedTracks: MediaStreamTrack[] = [...videoTracks];
       const audioStream = audioEngine.getAudioStream();
       if (audioStream) {
         audioStream.getAudioTracks().forEach((track) => {
@@ -330,8 +367,8 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
       }
       const mediaStream = new MediaStream(combinedTracks);
 
-      // Inside Android APK prefer native H.264/AAC MP4 so EVERY phone Gallery indexes it immediately;
-      // on web prefer VP8/WebM so server ffmpeg converts cleanly into universal H.264/AAC MP4.
+      // Inside Android APK prefer native H.264/AAC MP4 with single contiguous container
+      // so EVERY phone Gallery plays the complete 100% duration smoothly.
       const preferredTypes = inAndroidApk
         ? [
             "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
@@ -353,9 +390,17 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         (t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t)
       );
       const videoBps = inAndroidApk
-        ? quality === "1080p"
-          ? 4_200_000
-          : 2_600_000
+        ? totalDuration > 300
+          ? quality === "1080p"
+            ? 1_800_000
+            : 1_200_000
+          : totalDuration > 120
+          ? quality === "1080p"
+            ? 2_400_000
+            : 1_500_000
+          : quality === "1080p"
+          ? 3_200_000
+          : 2_000_000
         : quality === "1080p"
         ? 6_500_000
         : 3_800_000;
@@ -383,6 +428,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
 
       const chunks: BlobPart[] = [];
       let recorderErrMsg = "";
+      let fatalStoppedEarly = false;
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunks.push(ev.data);
       };
@@ -391,21 +437,29 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         recorderErrMsg = errEvt?.error?.message || "MediaRecorder encoding error";
       };
 
+      // Build stop waiter WITHOUT starting a premature timer before recording finishes!
+      let resolveStop!: (blob: Blob) => void;
       const finished = new Promise<Blob>((resolve) => {
         let done = false;
-        const finishNow = () => {
+        resolveStop = (blob: Blob) => {
           if (done) return;
           done = true;
-          resolve(new Blob(chunks, { type: mimeType || "video/webm" }));
+          resolve(blob);
         };
-        recorder!.addEventListener("stop", finishNow, { once: true });
-        window.setTimeout(finishNow, Math.max(8000, totalDuration * 1000 + 8000));
       });
+      recorder.addEventListener(
+        "stop",
+        () => {
+          resolveStop(new Blob(chunks, { type: mimeType || "video/webm" }));
+        },
+        { once: true }
+      );
 
-      // Start recorder WITH timeslice so chunks flush continuously & never overflow Android RAM
-      recorder.start(1000);
+      // Start recorder WITHOUT timeslice for contiguous single-atom MP4/WebM headers
+      // (prevents Android Gallery from stopping at the first ~5s fMP4 fragment!).
+      recorder.start();
 
-      // Now launch pre-decoded voice / ambient audio immediately at 0.00s!
+      // Launch pre-decoded voice / ambient audio right at 0.00s in lockstep!
       if (segments.length > 0) {
         await audioEngine.playSequence({
           segments,
@@ -418,13 +472,20 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         audioEngine.startAmbient(project.settings.ambientPreset, project.settings.ambientVolume);
       }
 
-      setStatusText(`Recording ${formatMmSs(totalDuration)} video...`);
+      setStatusText(`Recording 00:00 / ${formatMmSs(totalDuration)}...`);
 
-      // Steady 30fps interval timer anchored right when recording + audio began
+      // Steady 30fps interval timer anchored at actual recording start
       const startPerf = performance.now();
+      let lastLabelSec = -1;
       await new Promise<void>((resolve) => {
         const frameInterval = window.setInterval(() => {
-          if (cancelRef.current || recorderErrMsg) {
+          if (cancelRef.current) {
+            window.clearInterval(frameInterval);
+            resolve();
+            return;
+          }
+          if (recorder && recorder.state === "inactive") {
+            fatalStoppedEarly = true;
             window.clearInterval(frameInterval);
             resolve();
             return;
@@ -432,30 +493,57 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
           const elapsed = (performance.now() - startPerf) / 1000;
           if (elapsed >= totalDuration) {
             drawFrameAt(totalDuration);
+            try {
+              primaryVideoTrack?.requestFrame?.();
+            } catch {
+              // ignore
+            }
             setProgress(90);
             window.clearInterval(frameInterval);
             resolve();
             return;
           }
           drawFrameAt(elapsed);
+          try {
+            primaryVideoTrack?.requestFrame?.();
+          } catch {
+            // ignore
+          }
+          const wholeSec = Math.floor(elapsed);
+          if (wholeSec !== lastLabelSec) {
+            lastLabelSec = wholeSec;
+            setStatusText(
+              `Recording ${formatMmSs(wholeSec)} / ${formatMmSs(totalDuration)}...`
+            );
+          }
           setProgress(Math.round((elapsed / totalDuration) * 88));
         }, 1000 / 30);
       });
 
       const exactElapsedSec = Math.max(1, (performance.now() - startPerf) / 1000);
-      const targetExactSec = Math.max(1, Math.min(exactElapsedSec + 0.15, totalDuration));
-      // Brief pause so the final frame & audio tail flush into MediaRecorder cleanly
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+      const targetExactSec = Math.max(1, Math.min(exactElapsedSec + 0.1, totalDuration));
+      // Hold final frame briefly so the complete ending & audio tail flush into the container
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
 
       audioEngine.stopAll();
       if (recorder.state !== "inactive") {
+        setStatusText("Finalizing video frames...");
+        // Only start flush timeout RIGHT when stopping, scaled cleanly for long 8+ min videos
+        const flushTimeoutMs = Math.max(15000, Math.min(60000, Math.round(totalDuration * 80)));
+        const flushTimer = window.setTimeout(() => {
+          resolveStop(new Blob(chunks, { type: mimeType || "video/webm" }));
+        }, flushTimeoutMs);
         try {
-          recorder.requestData();
+          recorder.stop();
         } catch {
-          // ignore if unsupported
+          window.clearTimeout(flushTimer);
+          resolveStop(new Blob(chunks, { type: mimeType || "video/webm" }));
         }
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 80));
-        recorder.stop();
+        const rawBlobFlush = await finished;
+        window.clearTimeout(flushTimer);
+        if (fatalStoppedEarly && !cancelRef.current && rawBlobFlush.size === 0) {
+          throw new Error(recorderErrMsg || "Recorder stopped unexpectedly before finishing.");
+        }
       }
       const rawBlob = await finished;
 
@@ -463,8 +551,12 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         setExporting(false);
         return;
       }
-      if (recorderErrMsg && rawBlob.size === 0) {
-        throw new Error(recorderErrMsg);
+      if (fatalStoppedEarly && exactElapsedSec < totalDuration * 0.85) {
+        throw new Error(
+          `Recording stopped early at ${formatMmSs(exactElapsedSec)}${
+            recorderErrMsg ? ` (${recorderErrMsg})` : ""
+          }. Please try 720p HD and keep the app open.`
+        );
       }
       if (!rawBlob || rawBlob.size === 0) {
         throw new Error("Export produced an empty video (0 bytes). Try 720p HD resolution.");
@@ -560,11 +652,29 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
           }
         );
         if (saved.ok) {
+          const finalSec =
+            saved.realDurationMs && saved.realDurationMs > 0
+              ? saved.realDurationMs / 1000
+              : verifiedSec;
+          const sizeMb =
+            saved.bytes && saved.bytes > 0
+              ? ` · ${(saved.bytes / (1024 * 1024)).toFixed(1)} MB`
+              : "";
+          setSavedDurationLabel(formatMmSs(finalSec));
           setProgress(100);
           setGalleryStatus(
-            `Saved to Gallery! (${formatMmSs(verifiedSec)} · ${saved.location || "Movies/NoorReel/" + fileName})`
+            `Saved to Gallery! (${formatMmSs(finalSec)}${sizeMb} · ${
+              saved.location || "Movies/NoorReel/" + fileName
+            })`
           );
-          setStatusText(`Saved to Gallery (${formatMmSs(verifiedSec)})!`);
+          if (saved.realDurationMs && saved.realDurationMs > 0 && finalSec < totalDuration * 0.85) {
+            setError(
+              `Warning: Video saved with ${formatMmSs(finalSec)} instead of ${formatMmSs(
+                totalDuration
+              )}. Try 720p HD and keep the screen open until 100%.`
+            );
+          }
+          setStatusText(`Saved to Gallery (${formatMmSs(finalSec)})!`);
         } else {
           setError(saved.error || "Could not save video to Gallery. Please tap Save Again.");
           setStatusText("Ready to save.");
@@ -594,7 +704,15 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
       );
       setExporting(false);
     } finally {
-      canvas.remove();
+      void getNativeGalleryPlugin()?.setKeepScreenOn?.({ enabled: false });
+      try {
+        await wakeLock?.release?.();
+      } catch {
+        // ignore
+      }
+      if (createdTempCanvas) {
+        canvas.remove();
+      }
     }
   };
 
@@ -605,7 +723,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
       aria-modal="true"
       aria-labelledby="export-modal-title"
     >
-      <div className="w-full max-w-md studio-3d-modal border border-[#2F3E37] rounded-2xl p-6">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto studio-3d-modal border border-[#2F3E37] rounded-2xl p-6">
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#1E2623]">
           <div className="flex items-center gap-3">
             <img
@@ -716,6 +834,19 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
             </div>
           </div>
 
+          <div
+            className={
+              exporting
+                ? "rounded-xl overflow-hidden border border-[#C8A252]/40 bg-black flex items-center justify-center max-h-44"
+                : "hidden"
+            }
+          >
+            <canvas
+              ref={previewCanvasRef}
+              className="w-auto max-w-full max-h-44 object-contain"
+            />
+          </div>
+
           {exporting && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -732,7 +863,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
                 />
               </div>
               <p className="text-[11px] text-[#7F8983]">
-                Keep this tab open until recording completes so every second and audio frame saves cleanly.
+                Keep this screen open until recording hits 100% so every second and audio frame saves cleanly.
               </p>
             </div>
           )}

@@ -55,12 +55,14 @@ const pluginTemplate = (pkg) => `package ${pkg};
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.WindowManager;
 import android.widget.Toast;
 
 import com.getcapacitor.JSObject;
@@ -122,6 +124,23 @@ public class NoorReelGalleryPlugin extends Plugin {
     public synchronized void checkReady(PluginCall call) {
         JSObject ret = new JSObject();
         ret.put("ready", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setKeepScreenOn(PluginCall call) {
+        final boolean enabled = call.getBoolean("enabled", false);
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> {
+                if (enabled) {
+                    getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            });
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
         call.resolve(ret);
     }
 
@@ -190,7 +209,19 @@ public class NoorReelGalleryPlugin extends Plugin {
                 throw new Exception("Recorded video file is empty (0 bytes)");
             }
 
-            long durationMs = call.getLong("durationMs", 0L);
+            long requestedDurationMs = call.getLong("durationMs", 0L);
+            long realDurationMs = 0L;
+            try {
+                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                mmr.setDataSource(tempFile.getAbsolutePath());
+                String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                if (durStr != null && !durStr.isEmpty()) {
+                    realDurationMs = Long.parseLong(durStr);
+                }
+                mmr.release();
+            } catch (Exception ignored) {
+            }
+            long durationMs = realDurationMs > 0 ? realDurationMs : requestedDurationMs;
             int width = call.getInt("width", 0);
             int height = call.getInt("height", 0);
             long nowMs = System.currentTimeMillis();
@@ -302,6 +333,7 @@ public class NoorReelGalleryPlugin extends Plugin {
             ret.put("location", savedLocation);
             ret.put("uri", savedUri.toString());
             ret.put("bytes", byteSize);
+            ret.put("realDurationMs", durationMs);
             call.resolve(ret);
         } catch (Exception e) {
             cleanupTemp();
