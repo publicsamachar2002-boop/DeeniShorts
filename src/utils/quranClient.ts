@@ -159,10 +159,87 @@ interface AlQuranEdition {
   }>;
 }
 
+interface CdnSurahResponse {
+  chapter?: Array<{
+    chapter: number;
+    verse: number;
+    text: string;
+  }>;
+}
+
+const CDN_EDITION_CACHE = new Map<string, Map<number, string>>();
+
 /**
- * Fetches Arabic Uthmani verses + selected translation directly from api.alquran.cloud
- * and pairs EVERY ayah with a CORS-enabled (`ACAO: *`) everyayah.com MP3 URL so audio
- * works loudly in BOTH Android APK and Web browsers with zero proxy needed.
+ * Strips scholarly footnote markers like [۱], [12] and cleans stray leading dots/quotes
+ * so Urdu, Hindi, and English translations look crisp and clean on video slides.
+ */
+export function cleanTranslationText(raw: string): string {
+  if (!raw) return "";
+  return raw
+    .replace(/\s*\[[0-9۰-۹٠-٩]+\]\s*/g, " ")
+    .replace(/^\s*[-–—]\s*/, "")
+    .replace(/^\s*\.(?=[A-Za-z“"])/, "")
+    .replace(/,\s*\.(?=[A-Za-z“"])/g, ', "')
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Fetches a single Surah translation map (verseNumber -> text) from either:
+ *  - `cdn:<edition>` (jsDelivr fawazahmed0/quran-api — hosts Shaikh-ul-Hind Deobandi, Mufti Taqi Usmani, etc., ACAO: *)
+ *  - standard `api.alquran.cloud` edition IDs (`en.sahih`, `ur.jalandhry`, `hi.hindi`, `hi.farooq`, etc.)
+ */
+export async function fetchSurahTranslationMap(
+  surah: number,
+  editionId: string
+): Promise<Map<number, string>> {
+  const cleanId = editionId.trim();
+  if (!cleanId) return new Map();
+
+  const cacheKey = `${surah}:${cleanId}`;
+  const cached = CDN_EDITION_CACHE.get(cacheKey);
+  if (cached) return cached;
+
+  const result = new Map<number, string>();
+
+  if (cleanId.startsWith("cdn:")) {
+    const slug = cleanId.slice(4);
+    if (!/^[a-z0-9-]+$/i.test(slug)) return result;
+    const url = `https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/${encodeURIComponent(
+      slug
+    )}/${surah}.json`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (res.ok) {
+      const json = (await res.json()) as CdnSurahResponse;
+      for (const row of json.chapter || []) {
+        if (typeof row.verse === "number" && row.text) {
+          result.set(row.verse, cleanTranslationText(row.text));
+        }
+      }
+      if (result.size > 0) CDN_EDITION_CACHE.set(cacheKey, result);
+    }
+    return result;
+  }
+
+  // Fallback mapping for non-cdn IDs -> api.alquran.cloud
+  if (!/^[a-z0-9._-]+$/i.test(cleanId)) return result;
+  const apiUrl = `https://api.alquran.cloud/v1/surah/${surah}/${encodeURIComponent(cleanId)}`;
+  const res = await fetch(apiUrl, { signal: AbortSignal.timeout(15000) });
+  if (res.ok) {
+    const json = (await res.json()) as { data?: AlQuranEdition };
+    for (const a of json.data?.ayahs || []) {
+      if (typeof a.numberInSurah === "number" && a.text) {
+        result.set(a.numberInSurah, cleanTranslationText(a.text));
+      }
+    }
+    if (result.size > 0) CDN_EDITION_CACHE.set(cacheKey, result);
+  }
+  return result;
+}
+
+/**
+ * Fetches Arabic Uthmani verses + primary translation + optional authentic Urdu (Ulama-e-Deoband)
+ * and Hindi translations in parallel directly from CORS-enabled CDNs (works in BOTH APK and Web).
  */
 export async function fetchSurahAyahs(params: {
   surah: number;
@@ -170,17 +247,37 @@ export async function fetchSurahAyahs(params: {
   to: number;
   reciter: string;
   translation: string;
+  urduEdition?: string;
+  hindiEdition?: string;
 }): Promise<{ surah: SurahSummary; ayahs: AyahEntry[] }> {
-  const { surah, reciter, translation } = params;
-  const safeTranslation = /^[a-z0-9._-]+$/i.test(translation) ? translation : "en.sahih";
+  const { surah, reciter, translation, urduEdition, hindiEdition } = params;
+  const isCdnPrimary = translation.startsWith("cdn:");
+  const alquranTrans = isCdnPrimary
+    ? "en.sahih"
+    : /^[a-z0-9._-]+$/i.test(translation)
+    ? translation
+    : "en.sahih";
 
   try {
     const apiUrl = `https://api.alquran.cloud/v1/surah/${surah}/editions/quran-uthmani,${encodeURIComponent(
-      safeTranslation
+      alquranTrans
     )}`;
-    const res = await fetch(apiUrl, { signal: AbortSignal.timeout(15000) });
-    if (res.ok) {
-      const payload = (await res.json()) as { data?: AlQuranEdition[] };
+
+    const [arabicRes, primaryCdnMap, urduMap, hindiMap] = await Promise.all([
+      fetch(apiUrl, { signal: AbortSignal.timeout(15000) }),
+      isCdnPrimary
+        ? fetchSurahTranslationMap(surah, translation).catch(() => new Map<number, string>())
+        : Promise.resolve(null),
+      urduEdition
+        ? fetchSurahTranslationMap(surah, urduEdition).catch(() => new Map<number, string>())
+        : Promise.resolve(new Map<number, string>()),
+      hindiEdition
+        ? fetchSurahTranslationMap(surah, hindiEdition).catch(() => new Map<number, string>())
+        : Promise.resolve(new Map<number, string>()),
+    ]);
+
+    if (arabicRes.ok) {
+      const payload = (await arabicRes.json()) as { data?: AlQuranEdition[] };
       if (Array.isArray(payload.data) && payload.data.length >= 2) {
         const arabicEd = payload.data[0];
         const transEd = payload.data[1];
@@ -192,12 +289,20 @@ export async function fetchSurahAyahs(params: {
           const ar = arabicEd.ayahs[i];
           const tr = transEd.ayahs[i];
           if (!ar) continue;
+          const vNum = ar.numberInSurah;
+          const primaryText =
+            (primaryCdnMap && primaryCdnMap.get(vNum)) ||
+            cleanTranslationText(tr?.text || "");
+          const urduText = urduMap.get(vNum) || "";
+          const hindiText = hindiMap.get(vNum) || "";
           ayahs.push({
             number: ar.number,
-            numberInSurah: ar.numberInSurah,
+            numberInSurah: vNum,
             arabic: ar.text,
-            translation: tr?.text || "",
-            audioUrl: buildEveryAyahUrl(reciter, surah, ar.numberInSurah),
+            translation: primaryText,
+            urduTranslation: urduText || undefined,
+            hindiTranslation: hindiText || undefined,
+            audioUrl: buildEveryAyahUrl(reciter, surah, vNum),
           });
         }
         return {
@@ -222,7 +327,7 @@ export async function fetchSurahAyahs(params: {
     from: String(params.from),
     to: String(params.to),
     reciter,
-    translation: safeTranslation,
+    translation: alquranTrans,
   });
   const proxyRes = await fetch(`/api/quran/ayahs?${qs.toString()}`, {
     signal: AbortSignal.timeout(15000),
@@ -239,6 +344,7 @@ export async function fetchSurahAyahs(params: {
     surah: data.surah,
     ayahs: data.ayahs.map((a) => ({
       ...a,
+      translation: cleanTranslationText(a.translation || ""),
       audioUrl: buildEveryAyahUrl(reciter, surah, a.numberInSurah),
     })),
   };

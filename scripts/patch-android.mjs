@@ -9,6 +9,8 @@ if (fs.existsSync(manifestPath)) {
     "android.permission.INTERNET",
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.WAKE_LOCK",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.MODIFY_AUDIO_SETTINGS",
   ];
   for (const perm of simplePermissions) {
     if (!xml.includes(perm)) {
@@ -394,13 +396,26 @@ public class NoorReelGalleryPlugin extends Plugin {
 
 const mainActivityTemplate = (pkg) => `package ${pkg};
 
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.View;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -410,11 +425,32 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    private ValueCallback<Uri[]> pendingAudioCallback = null;
+    private ActivityResultLauncher<Intent> nativeAudioLauncher;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // Register official Capacitor 7 native Gallery plugin BEFORE super.onCreate()
         // so window.Capacitor.Plugins.NoorReelGallery is ALWAYS ready on first load!
         registerPlugin(NoorReelGalleryPlugin.class);
+
+        nativeAudioLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (pendingAudioCallback == null) return;
+                    Uri[] results = null;
+                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                        Uri dataUri = result.getData().getData();
+                        if (dataUri != null) {
+                            results = new Uri[]{dataUri};
+                        } else if (result.getData().getClipData() != null && result.getData().getClipData().getItemCount() > 0) {
+                            results = new Uri[]{result.getData().getClipData().getItemAt(0).getUri()};
+                        }
+                    }
+                    pendingAudioCallback.onReceiveValue(results);
+                    pendingAudioCallback = null;
+                }
+        );
 
         super.onCreate(savedInstanceState);
 
@@ -453,6 +489,60 @@ public class MainActivity extends BridgeActivity {
             ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             ws.setDomStorageEnabled(true);
             ws.setJavaScriptEnabled(true);
+
+            // Extend BridgeWebChromeClient so <input type="file"> keeps working,
+            // capture="user" audio/* opens the phone's native Voice Recorder,
+            // and live microphone permission works inside WebView.
+            wv.setWebChromeClient(new com.getcapacitor.BridgeWebChromeClient(this.getBridge()) {
+                @Override
+                public boolean onShowFileChooser(
+                        WebView webView,
+                        ValueCallback<Uri[]> filePathCallback,
+                        FileChooserParams fileChooserParams
+                ) {
+                    boolean wantsAudio = false;
+                    if (fileChooserParams != null && fileChooserParams.getAcceptTypes() != null) {
+                        for (String t : fileChooserParams.getAcceptTypes()) {
+                            if (t != null && t.toLowerCase().contains("audio")) {
+                                wantsAudio = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (wantsAudio && fileChooserParams != null && fileChooserParams.isCaptureEnabled()) {
+                        if (pendingAudioCallback != null) {
+                            pendingAudioCallback.onReceiveValue(null);
+                            pendingAudioCallback = null;
+                        }
+                        Intent recordIntent = new Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION);
+                        if (recordIntent.resolveActivity(getPackageManager()) != null) {
+                            pendingAudioCallback = filePathCallback;
+                            try {
+                                nativeAudioLauncher.launch(Intent.createChooser(recordIntent, "Record Audio"));
+                                return true;
+                            } catch (Exception ignored) {
+                                pendingAudioCallback = null;
+                            }
+                        }
+                    }
+                    return super.onShowFileChooser(webView, filePathCallback, fileChooserParams);
+                }
+
+                @Override
+                public void onPermissionRequest(final PermissionRequest request) {
+                    runOnUiThread(() -> {
+                        if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                                != PackageManager.PERMISSION_GRANTED) {
+                            ActivityCompat.requestPermissions(
+                                    MainActivity.this,
+                                    new String[]{Manifest.permission.RECORD_AUDIO},
+                                    101
+                            );
+                        }
+                        request.grant(request.getResources());
+                    });
+                }
+            });
         }
     }
 }

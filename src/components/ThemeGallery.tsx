@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { Monitor, Plus, RefreshCw, Search, Smartphone, Square, X } from "lucide-react";
+import { DUA_TASBEEH_CATEGORIES } from "../data/duaTasbeehThemes";
 import { ALL_NATURE_CATEGORIES } from "../data/qudratiNatureWonders";
 import { RAMADAN_CATEGORIES } from "../data/ramadanThemes";
 import {
@@ -9,11 +10,14 @@ import {
   generateUniqueTheme,
   registerCustomThemes,
 } from "../data/themes";
-import { IslamicTheme, ThemeCollection } from "../types";
+import { AspectRatioKey, IslamicTheme, ThemeCollection } from "../types";
 import { ThemeThumbnail } from "./ThemeThumbnail";
 
 interface ThemeGalleryProps {
   selectedThemeId: string;
+  aspectRatio: AspectRatioKey;
+  onChangeAspectRatio: (ratio: AspectRatioKey) => void;
+  initialCollection?: ThemeCollection | "All";
   customThemes: IslamicTheme[];
   onAddCustomThemes: (themes: IslamicTheme[]) => void;
   onSelectTheme: (theme: IslamicTheme) => void;
@@ -21,12 +25,16 @@ interface ThemeGalleryProps {
 
 export function ThemeGallery({
   selectedThemeId,
+  aspectRatio,
+  onChangeAspectRatio,
+  initialCollection = "Duas & Tasbeeh",
   customThemes,
   onAddCustomThemes,
   onSelectTheme,
 }: ThemeGalleryProps) {
   const [search, setSearch] = useState("");
-  const [collection, setCollection] = useState<ThemeCollection | "All">("Ramadan Specials");
+  const [collection, setCollection] = useState<ThemeCollection | "All">(initialCollection);
+  const [duaSub, setDuaSub] = useState<string>("All");
   const [ramadanSub, setRamadanSub] = useState<string>("All");
   const [natureSub, setNatureSub] = useState<string>("All");
   const [surfaceTone, setSurfaceTone] = useState<"all" | "dark" | "light">("all");
@@ -41,6 +49,9 @@ export function ThemeGallery({
     const q = search.trim().toLowerCase();
     return allThemes.filter((t) => {
       if (collection !== "All" && t.collection !== collection) return false;
+      if (collection === "Duas & Tasbeeh" && duaSub !== "All" && t.duaCategory !== duaSub) {
+        return false;
+      }
       if (collection === "Ramadan Specials" && ramadanSub !== "All" && t.ramadanCategory !== ramadanSub) {
         return false;
       }
@@ -53,6 +64,7 @@ export function ThemeGallery({
         return (
           t.name.toLowerCase().includes(q) ||
           t.collection.toLowerCase().includes(q) ||
+          (t.duaCategory?.toLowerCase().includes(q) ?? false) ||
           (t.ramadanCategory?.toLowerCase().includes(q) ?? false) ||
           (t.natureCategory?.toLowerCase().includes(q) ?? false) ||
           t.arabicMotif.toLowerCase().includes(q) ||
@@ -63,10 +75,15 @@ export function ThemeGallery({
       }
       return true;
     });
-  }, [allThemes, search, collection, ramadanSub, natureSub, surfaceTone]);
+  }, [allThemes, search, collection, duaSub, ramadanSub, natureSub, surfaceTone]);
 
   const visibleThemes = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit]);
   const hasMoreToShow = filtered.length > visibleLimit;
+
+  const duaCount = useMemo(
+    () => allThemes.filter((t) => t.collection === "Duas & Tasbeeh").length,
+    [allThemes]
+  );
 
   const ramadanCount = useMemo(
     () => allThemes.filter((t) => t.collection === "Ramadan Specials").length,
@@ -80,6 +97,7 @@ export function ThemeGallery({
 
   const handleCollectionChange = (next: ThemeCollection | "All") => {
     setCollection(next);
+    setDuaSub("All");
     setRamadanSub("All");
     setNatureSub("All");
     setVisibleLimit(36);
@@ -115,13 +133,13 @@ export function ThemeGallery({
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b border-[#1E2623]">
             <div>
               <p className="text-xs text-[#C8A252] tracking-wide mb-2 tabular-nums">
-                {natureCount} Qudrati Nature · {ramadanCount} Ramadan Specials · {allThemes.length} total themes · 1,000 luxury backdrops
+                {duaCount} Dua & Tasbeeh · {natureCount} Qudrati Nature · {ramadanCount} Ramadan · {allThemes.length} total themes
               </p>
               <h1
                 className="text-3xl lg:text-4xl font-semibold text-[#F4F1E8] tracking-tight"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Islamic, Nature & Ramadan Theme Library
+                Islamic, Dua, Nature & Ramadan Themes
               </h1>
             </div>
 
@@ -187,11 +205,49 @@ export function ThemeGallery({
           </div>
         </div>
 
+        {/* Video Size Selector inside Themes (TikTok 9:16, Square 1:1, YouTube 16:9) */}
+        <div className="mt-4 p-3 rounded-2xl border border-[#FFC847]/35 bg-[#101815] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-[#FFD97D]">Video Size Chunein (Theme Preview)</p>
+            <p className="text-[11px] text-[#92A69E]">
+              Yahan se seedha TikTok, Instagram Square ya YouTube size select karein
+            </p>
+          </div>
+          <div className="grid grid-cols-3 gap-2 sm:w-auto w-full shrink-0">
+            {(
+              [
+                { key: "9:16", label: "TikTok", sub: "9:16", icon: Smartphone },
+                { key: "1:1", label: "Square", sub: "1:1", icon: Square },
+                { key: "16:9", label: "YouTube", sub: "16:9", icon: Monitor },
+              ] as const
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = aspectRatio === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => onChangeAspectRatio(opt.key)}
+                  className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                    active
+                      ? "studio-3d-btn-gold border-[#FFE396] shadow-[0_0_16px_rgba(255,200,71,0.35)]"
+                      : "bg-[#16211D] border-[#2C3F37] text-[#C9D6D0] hover:border-[#FFC847]/60"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{opt.label}</span>
+                  <span className="text-[10px] opacity-80">{opt.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="py-4 flex items-center justify-between text-xs text-[#8B958F]">
           <span className="tabular-nums">
-            Showing {visibleThemes.length} of {filtered.length} unique animated designs
+            Showing {visibleThemes.length} of {filtered.length} unique animated designs ({aspectRatio})
           </span>
-          <span>Click any theme to apply its backdrop, lighting & 3D effect</span>
+          <span className="hidden sm:inline">Click any theme to apply its backdrop, lighting & 3D effect</span>
         </div>
 
         {filtered.length === 0 ? (
@@ -221,11 +277,20 @@ export function ThemeGallery({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-4 pb-8">
+            <div
+              className={`grid gap-4 pb-8 ${
+                aspectRatio === "16:9"
+                  ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                  : aspectRatio === "1:1"
+                  ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+                  : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7"
+              }`}
+            >
               {visibleThemes.map((theme) => (
                 <ThemeThumbnail
                   key={theme.id}
                   theme={theme}
+                  aspectRatio={aspectRatio}
                   active={theme.id === selectedThemeId}
                   onClick={onSelectTheme}
                 />
@@ -274,6 +339,42 @@ export function ThemeGallery({
 
       {/* Bottom 3D Category Dock */}
       <div className="shrink-0 studio-3d-dock px-4 lg:px-8 py-2.5 space-y-2 z-20">
+        {collection === "Duas & Tasbeeh" && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setDuaSub("All");
+                setVisibleLimit(60);
+              }}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
+                duaSub === "All"
+                  ? "studio-3d-nav-btn-active text-[#DFBF73]"
+                  : "studio-3d-chip text-[#9BA49E] hover:text-[#EAE8E1]"
+              }`}
+            >
+              All Dua & Tasbeeh ({duaCount})
+            </button>
+            {DUA_TASBEEH_CATEGORIES.map((sub) => (
+              <button
+                key={sub}
+                type="button"
+                onClick={() => {
+                  setDuaSub(sub);
+                  setVisibleLimit(60);
+                }}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
+                  duaSub === sub
+                    ? "studio-3d-nav-btn-active text-[#DFBF73]"
+                    : "studio-3d-chip text-[#9BA49E] hover:text-[#EAE8E1]"
+                }`}
+              >
+                {sub}
+              </button>
+            ))}
+          </div>
+        )}
+
         {collection === "Ramadan Specials" && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             <button
@@ -369,7 +470,9 @@ export function ThemeGallery({
                   : "studio-3d-chip text-[#A8B2AC] hover:text-[#F4F1E8]"
               }`}
             >
-              {col === "Ramadan Specials"
+              {col === "Duas & Tasbeeh"
+                ? `Duas & Tasbeeh (${duaCount})`
+                : col === "Ramadan Specials"
                 ? `Ramadan Specials (${ramadanCount})`
                 : col === "Nature & Creation"
                 ? `Nature & Creation (${natureCount})`

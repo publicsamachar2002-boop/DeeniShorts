@@ -11,6 +11,7 @@ import {
   ThemeCollection,
   ThemeFontPair,
 } from "../types";
+import { buildDuaTasbeehThemes } from "./duaTasbeehThemes";
 import { buildQudratiNatureThemes } from "./qudratiNatureThemes";
 import { buildQudratiNatureWonders } from "./qudratiNatureWonders";
 import { buildRamadanThemes } from "./ramadanThemes";
@@ -224,6 +225,17 @@ const LIGHT_BACKDROPS: BackdropPhotoId[] = [
 ];
 
 const COLLECTION_BACKDROPS: Record<ThemeCollection, BackdropPhotoId[]> = {
+  "Duas & Tasbeeh": [
+    "manuscript_gold",
+    "madinah_canopy",
+    "kaaba_night",
+    "fajr_dome",
+    "rain_mashrabiya",
+    "emerald_garden",
+    "crescent_nebula",
+    "alhambra_arches",
+    "white_archway",
+  ],
   "Ramadan Specials": [
     "ramadan_fanous_street",
     "ramadan_iftar_table",
@@ -331,6 +343,7 @@ const COLLECTION_BACKDROPS: Record<ThemeCollection, BackdropPhotoId[]> = {
 };
 
 const COLLECTION_LIGHT_EFFECTS: Record<ThemeCollection, LightEffectType[]> = {
+  "Duas & Tasbeeh": ["godRays", "pulseHalo", "auroraVeil", "horizonDawn", "sideWindow", "mirroredWater", "lanternGlow", "softVignette"],
   "Ramadan Specials": ["ramadanGarland", "qadrBurst", "iftarEmbers", "crescentEclipse", "lanternGlow", "auroraVeil", "crescentBeam", "godRays"],
   "Mosque Architecture": ["sideWindow", "prismCaustics", "godRays", "pulseHalo", "lanternGlow", "mirroredWater"],
   "Celestial & Night": ["auroraVeil", "crescentBeam", "starBurst", "pulseHalo", "softVignette", "horizonDawn"],
@@ -345,6 +358,7 @@ const COLLECTION_LIGHT_EFFECTS: Record<ThemeCollection, LightEffectType[]> = {
 };
 
 const COLLECTION_DEPTH_MOTIFS: Record<ThemeCollection, DepthMotifType[]> = {
+  "Duas & Tasbeeh": ["prayerBeads3D", "octagram3D", "domeWire3D", "crescentOrbit3D", "archColonnade3D", "petalsSpiral3D", "astrolabe3D"],
   "Ramadan Specials": ["hilalStar3D", "fanousCluster3D", "prayerBeads3D", "archColonnade3D", "astrolabe3D", "domeWire3D", "crescentOrbit3D"],
   "Mosque Architecture": ["domeWire3D", "muqarnasTunnel3D", "octagram3D", "lanternSwing3D", "none3D"],
   "Celestial & Night": ["astrolabe3D", "crescentOrbit3D", "petalsSpiral3D", "octagram3D", "none3D"],
@@ -372,6 +386,7 @@ const ALL_AYAT_ANIMS: AyatAnimation[] = [
 ];
 
 export const THEME_COLLECTIONS: ThemeCollection[] = [
+  "Duas & Tasbeeh",
   "Ramadan Specials",
   "Mosque Architecture",
   "Celestial & Night",
@@ -389,6 +404,12 @@ export const THEME_COLLECTIONS: ThemeCollection[] = [
 type PaletteTuple = [string, string, string, string, string, boolean];
 
 const COLLECTION_PALETTES: Record<ThemeCollection, PaletteTuple[]> = {
+  "Duas & Tasbeeh": [
+    ["#081E1A", "#133F36", "#04120F", "#F2CE79", "#2D7D69", false],
+    ["#071C1E", "#0F3A40", "#031012", "#6EE7D2", "#1F828A", false],
+    ["#070E22", "#12244D", "#040814", "#F2CE84", "#2B4D8F", false],
+    ["#F6F1E6", "#EAE0CD", "#DDD0B6", "#8F6524", "#FFFDF7", true],
+  ],
   "Ramadan Specials": [
     ["#0C241C", "#184234", "#071712", "#F3CF7A", "#2F7D60", false],
     ["#1D120A", "#3B2413", "#120B06", "#F7C86A", "#9E5C25", false],
@@ -552,6 +573,7 @@ const COLLECTION_ITEMS: Record<
   ThemeCollection,
   Array<{ name: string; arabicMotif: string; mood: string; backdrop?: BackdropPhotoId }>
 > = {
+  "Duas & Tasbeeh": [],
   "Ramadan Specials": [],
   "Mosque Architecture": [
     { name: "Cordoba Arches", arabicMotif: "قُرْطُبَة", mood: "Timeless", backdrop: "mosque_courtyard" },
@@ -836,6 +858,7 @@ const COLLECTION_ITEMS: Record<
 };
 
 const COLLECTION_PATTERNS: Record<ThemeCollection, PatternType[]> = {
+  "Duas & Tasbeeh": ["mihrabGlow", "sacredMandala", "islamicArchDouble", "crescentHalo", "floralArabesque", "rosette"],
   "Ramadan Specials": ["crescentHalo", "lanterns", "mihrabGlow", "star12", "islamicArchDouble", "sacredMandala"],
   "Mosque Architecture": [
     "arch",
@@ -941,6 +964,7 @@ const ALL_PATTERNS: PatternType[] = [
 ];
 
 const COLLECTION_PARTICLES: Record<ThemeCollection, ParticleType[]> = {
+  "Duas & Tasbeeh": ["goldSparks", "moonDust", "fireflies", "bokeh", "stars", "petals", "rain"],
   "Ramadan Specials": ["goldSparks", "moonDust", "lanterns", "fireflies", "stars", "bokeh"],
   "Mosque Architecture": ["dust", "lanterns", "fireflies", "bokeh", "none"],
   "Celestial & Night": ["stars", "shootingStars", "crescents", "fireflies", "dust"],
@@ -1051,11 +1075,14 @@ export const ISLAMIC_THEMES: IslamicTheme[] = (() => {
   const ramadanThemes = buildRamadanThemes(1);
   const natureThemes = buildQudratiNatureThemes(ramadanThemes.length + 1);
   const natureWonders = buildQudratiNatureWonders(ramadanThemes.length + natureThemes.length + 1);
-  const themes: IslamicTheme[] = [...ramadanThemes, ...natureThemes, ...natureWonders];
+  const duaThemes = buildDuaTasbeehThemes(
+    ramadanThemes.length + natureThemes.length + natureWonders.length + 1
+  );
+  const themes: IslamicTheme[] = [...duaThemes, ...ramadanThemes, ...natureThemes, ...natureWonders];
   let index = themes.length + 1;
 
   for (const collection of THEME_COLLECTIONS) {
-    if (collection === "Ramadan Specials") continue;
+    if (collection === "Ramadan Specials" || collection === "Duas & Tasbeeh") continue;
     const items = COLLECTION_ITEMS[collection];
     const palettes = COLLECTION_PALETTES[collection];
     const patterns = COLLECTION_PATTERNS[collection];

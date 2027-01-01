@@ -1,11 +1,12 @@
 import { memo } from "react";
 import { resolveBackdrop } from "../data/luxuryBackdrops";
-import { IslamicTheme } from "../types";
+import { AspectRatioKey, IslamicTheme } from "../types";
 
 interface ThemeThumbnailProps {
   theme: IslamicTheme;
   active?: boolean;
   compact?: boolean;
+  aspectRatio?: AspectRatioKey;
   onClick: (theme: IslamicTheme) => void;
 }
 
@@ -283,9 +284,18 @@ export const ThemeThumbnail = memo(function ThemeThumbnail({
   theme,
   active,
   compact,
+  aspectRatio = "9:16",
   onClick,
 }: ThemeThumbnailProps) {
   const backdrop = resolveBackdrop(theme.suggestedBackdrop);
+  const ratioClass =
+    aspectRatio === "16:9"
+      ? "aspect-video"
+      : aspectRatio === "1:1"
+      ? "aspect-square"
+      : compact
+      ? "aspect-[4/5]"
+      : "aspect-[9/14]";
 
   return (
     <button
@@ -299,7 +309,7 @@ export const ThemeThumbnail = memo(function ThemeThumbnail({
       }`}
     >
       <div
-        className={`relative w-full ${compact ? "aspect-[4/5]" : "aspect-[9/14]"} overflow-hidden`}
+        className={`relative w-full ${ratioClass} overflow-hidden`}
         style={{
           background: `linear-gradient(${theme.gradientAngle}deg, ${theme.bgStops[0]}, ${theme.bgStops[1]} 52%, ${theme.bgStops[2]})`,
         }}

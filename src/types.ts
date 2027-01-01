@@ -1,4 +1,5 @@
 export type ThemeCollection =
+  | "Duas & Tasbeeh"
   | "Ramadan Specials"
   | "Mosque Architecture"
   | "Celestial & Night"
@@ -73,6 +74,17 @@ export type AmbientPresetId =
   | "night_calm"
   | "warm_hum"
   | "dawn_mist";
+
+export type EchoPresetId =
+  | "none"
+  | "makkah_haram"
+  | "madinah_nabawi"
+  | "alaqsa_dome"
+  | "hagia_sophia"
+  | "marble_courtyard"
+  | "crystal_hall"
+  | "deep_cave"
+  | "warm_studio";
 
 export type BaseBackdropPhotoId =
   | "none"
@@ -170,6 +182,7 @@ export interface IslamicTheme {
   recommendedAnimation: AyatAnimation;
   ramadanCategory?: string;
   natureCategory?: string;
+  duaCategory?: string;
   customSeed?: number;
   isGenerated?: boolean;
 }
@@ -178,6 +191,8 @@ export interface VideoSlide {
   id: string;
   arabic: string;
   translation: string;
+  urduTranslation?: string;
+  hindiTranslation?: string;
   reference: string;
   duration: number; // seconds
   audioUrl?: string; // optional per-slide Quran audio URL (proxied)
@@ -232,6 +247,7 @@ export interface ProjectSettings {
   visualizer: VisualizerStyle;
   ayatAnimation: AyatAnimation;
   arabicFont: ArabicFontId;
+  urduFont?: string;
   wordHighlightEnabled: boolean;
   wordHighlightPalette: WordHighlightPaletteId;
   wordHighlightStyle: WordHighlightStyle;
@@ -242,6 +258,8 @@ export interface ProjectSettings {
   minOneMinute: boolean;
   showArabic: boolean;
   showTranslation: boolean;
+  showUrduTranslation?: boolean;
+  showHindiTranslation?: boolean;
   showReference: boolean;
   arabicFontSize: number; // 28..84 base px on 720w reference
   translationFontSize: number; // 18..48 base px
@@ -257,7 +275,11 @@ export interface ProjectSettings {
   showHandle: boolean;
   ambientPreset: AmbientPresetId;
   ambientVolume: number; // 0..100
-  voiceVolume: number; // 0..200 (100 = normal, up to 200 = studio boost)
+  voiceVolume: number; // 0..500 (100 = normal, up to 500 = ultra Haram speaker boost)
+  echoPreset?: EchoPresetId;
+  echoAmount?: number; // 0..100
+  echoDelay?: number; // 0..100
+  voiceChangerId?: string;
 }
 
 export interface AudioTrackAsset {
@@ -293,8 +315,10 @@ export interface AyahEntry {
   numberInSurah: number;
   arabic: string;
   translation: string;
+  urduTranslation?: string;
+  hindiTranslation?: string;
   audioUrl: string;
 }
 
-export type AppView = "studio" | "themes" | "quran" | "projects";
+export type AppView = "studio" | "themes" | "quran" | "duas" | "shayari" | "projects";
 export type StudioTab = "themes" | "quran" | "voice" | "slides" | "style" | "audio";

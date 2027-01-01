@@ -10,13 +10,14 @@ import {
 } from "../utils/canvasRenderer";
 import { ensureVideoDurationMetadata } from "../utils/fixWebmDuration";
 import { isNativeCapacitorApp } from "../utils/quranClient";
-import { IslamicTheme, VideoProject, VideoSlide } from "../types";
+import { AspectRatioKey, IslamicTheme, VideoProject, VideoSlide } from "../types";
 
 interface ExportModalProps {
   open: boolean;
   onClose: () => void;
   project: VideoProject;
   theme: IslamicTheme;
+  onChangeAspectRatio?: (ratio: AspectRatioKey) => void;
 }
 
 interface NoorReelGalleryPluginAPI {
@@ -124,39 +125,52 @@ async function saveBlobToAndroidGallery(
 
 function buildExportTimeline(
   slides: VideoSlide[],
-  enforceOneMinute: boolean
+  targetMinSec: number,
+  masterAudioDuration?: number
 ): { timelineSlides: VideoSlide[]; totalDuration: number } {
   const base = slides.length > 0 ? slides : [];
-  if (base.length === 0) return { timelineSlides: [], totalDuration: 60 };
+  if (base.length === 0) return { timelineSlides: [], totalDuration: Math.max(60, targetMinSec) };
 
-  const rawTotal = base.reduce((acc, s) => acc + Math.max(1, s.duration), 0);
-  if (!enforceOneMinute || rawTotal >= 60) {
-    return { timelineSlides: base, totalDuration: Math.max(1, rawTotal) };
+  let workingSlides = base;
+  let rawTotal = base.reduce((acc, s) => acc + Math.max(1, s.duration), 0);
+
+  // Never clip before a continuous recorded/uploaded masterAudio track finishes!
+  if (masterAudioDuration && masterAudioDuration > rawTotal + 0.5) {
+    const audioScale = masterAudioDuration / Math.max(1, rawTotal);
+    workingSlides = base.map((s) => ({
+      ...s,
+      duration: Number((Math.max(1, s.duration) * audioScale).toFixed(2)),
+    }));
+    rawTotal = workingSlides.reduce((acc, s) => acc + s.duration, 0);
   }
 
-  // Smoothly scale or cycle slides so final short video is always at least 1:00 minute (60s)
-  const scaleFactor = 60 / rawTotal;
-  if (scaleFactor <= 2.5) {
-    const stretched = base.map((s) => ({
+  if (targetMinSec <= 0 || rawTotal >= targetMinSec) {
+    return { timelineSlides: workingSlides, totalDuration: Math.max(1, rawTotal) };
+  }
+
+  // Smoothly scale slides when close to the requested length (keeps gentle natural pacing)
+  const scaleFactor = targetMinSec / rawTotal;
+  if (scaleFactor <= 1.8) {
+    const stretched = workingSlides.map((s) => ({
       ...s,
       duration: Number((Math.max(1, s.duration) * scaleFactor).toFixed(2)),
     }));
     const total = stretched.reduce((acc, s) => acc + s.duration, 0);
-    return { timelineSlides: stretched, totalDuration: Math.max(60, total) };
+    return { timelineSlides: stretched, totalDuration: Math.max(targetMinSec, total) };
   }
 
-  // Repeat short verses cleanly until reaching 60s
+  // Loop slides seamlessly to build full Long Videos (2 Min, 3 Min, 5 Min, 10 Min, 15 Min)
   const repeated: VideoSlide[] = [];
   let acc = 0;
   let i = 0;
-  while (acc < 60 && i < 40) {
-    const src = base[i % base.length];
-    const dur = Math.max(4, Math.min(12, src.duration));
+  while (acc < targetMinSec && i < 240) {
+    const src = workingSlides[i % workingSlides.length];
+    const dur = Math.max(4, Math.min(15, src.duration));
     repeated.push({ ...src, id: `${src.id}-rep-${i}`, duration: dur });
     acc += dur;
     i += 1;
   }
-  return { timelineSlides: repeated, totalDuration: Math.max(60, acc) };
+  return { timelineSlides: repeated, totalDuration: Math.max(targetMinSec, acc) };
 }
 
 function buildAudioSegments(
@@ -177,17 +191,25 @@ function buildAudioSegments(
   return segments;
 }
 
-export function ExportModal({ open, onClose, project, theme }: ExportModalProps) {
+export function ExportModal({
+  open,
+  onClose,
+  project,
+  theme,
+  onChangeAspectRatio,
+}: ExportModalProps) {
   const [quality, setQuality] = useState<"720p" | "1080p">("720p");
-  const [enforceOneMinute, setEnforceOneMinute] = useState(
-    Boolean(project.settings.minOneMinute)
+  const [exportFormat, setExportFormat] = useState<AspectRatioKey>(project.settings.aspectRatio);
+  const [targetMinSec, setTargetMinSec] = useState<number>(
+    project.settings.minOneMinute ? 60 : 0
   );
 
   useEffect(() => {
     if (open) {
-      setEnforceOneMinute(Boolean(project.settings.minOneMinute));
+      setExportFormat(project.settings.aspectRatio);
+      setTargetMinSec(project.settings.minOneMinute ? 60 : 0);
     }
-  }, [open, project.settings.minOneMinute]);
+  }, [open, project.settings.aspectRatio, project.settings.minOneMinute]);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState("");
@@ -209,8 +231,8 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
 
   const hasPerSlideAudio = project.slides.some((s) => Boolean(s.audioUrl));
   const { timelineSlides, totalDuration } = useMemo(
-    () => buildExportTimeline(project.slides, enforceOneMinute),
-    [project.slides, enforceOneMinute]
+    () => buildExportTimeline(project.slides, targetMinSec, project.masterAudio?.duration),
+    [project.slides, targetMinSec, project.masterAudio?.duration]
   );
 
   useEffect(() => {
@@ -244,7 +266,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
     setExporting(true);
     setStatusText("Decoding audio & preparing 3D canvas...");
 
-    const { width, height } = getCanvasDimensions(project.settings.aspectRatio, quality);
+    const { width, height } = getCanvasDimensions(exportFormat, quality);
     // Use the visible live preview <canvas> inside the modal so Android WebView
     // ALWAYS composites every frame cleanly without culling or throttling at ~5s!
     const canvas = previewCanvasRef.current || document.createElement("canvas");
@@ -327,13 +349,19 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         }
       }
 
+      // Wait 2 animation frames so the visible export <canvas> is fully composited on screen
+      // before captureStream() binds to it (prevents frozen/blank/truncated clips on Android!).
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+
       const drawFrameAt = (elapsedSec: number) => {
         let acc = 0;
-        let activeSlide = timelineSlides[0] || null;
-        let slideProgress = 0;
+        let activeSlide = timelineSlides[timelineSlides.length - 1] || null;
+        let slideProgress = 1;
         for (const s of timelineSlides) {
           const dur = Math.max(1, s.duration);
-          if (elapsedSec <= acc + dur) {
+          if (elapsedSec < acc + dur) {
             activeSlide = s;
             slideProgress = Math.max(0, Math.min(1, (elapsedSec - acc) / dur));
             break;
@@ -348,7 +376,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
           slide: activeSlide,
           slideProgress,
           globalTime: elapsedSec,
-          settings: project.settings,
+          settings: { ...project.settings, aspectRatio: exportFormat },
           audioLevels: audioEngine.getFrequencyLevels(24),
         });
       };
@@ -458,9 +486,14 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         { once: true }
       );
 
-      // Start recorder WITHOUT timeslice for contiguous single-atom MP4/WebM headers
-      // (prevents Android Gallery from stopping at the first ~5s fMP4 fragment!).
-      recorder.start();
+      // Use 1000ms chunks for WebM (prevents RAM drop + fixed by ensureVideoDurationMetadata)
+      // and single contiguous stream for MP4 so Gallery players read full duration.
+      const isWebmRec = mimeType.toLowerCase().includes("webm");
+      if (isWebmRec) {
+        recorder.start(1000);
+      } else {
+        recorder.start();
+      }
 
       // Launch pre-decoded voice / ambient audio right at 0.00s in lockstep!
       if (segments.length > 0) {
@@ -470,6 +503,12 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
           voiceVolume: project.settings.voiceVolume,
           ambientPreset: project.settings.ambientPreset,
           ambientVolume: project.settings.ambientVolume,
+          fx: {
+            echoPreset: project.settings.echoPreset,
+            echoAmount: project.settings.echoAmount,
+            echoDelay: project.settings.echoDelay,
+            voiceChangerId: project.settings.voiceChangerId,
+          },
         });
       } else if (project.settings.ambientPreset !== "none") {
         audioEngine.startAmbient(project.settings.ambientPreset, project.settings.ambientVolume);
@@ -477,19 +516,21 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
 
       setStatusText(`Recording 00:00 / ${formatMmSs(totalDuration)}...`);
 
-      // Steady 30fps interval timer anchored at actual recording start
+      // Non-overlapping self-scheduling frame loop (never piles up heavy frames on Android CPUs)
       const startPerf = performance.now();
       let lastLabelSec = -1;
       await new Promise<void>((resolve) => {
-        const frameInterval = window.setInterval(() => {
+        let stopped = false;
+        const step = () => {
+          if (stopped) return;
           if (cancelRef.current) {
-            window.clearInterval(frameInterval);
+            stopped = true;
             resolve();
             return;
           }
           if (recorder && recorder.state === "inactive") {
             fatalStoppedEarly = true;
-            window.clearInterval(frameInterval);
+            stopped = true;
             resolve();
             return;
           }
@@ -502,7 +543,7 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
               // ignore
             }
             setProgress(90);
-            window.clearInterval(frameInterval);
+            stopped = true;
             resolve();
             return;
           }
@@ -520,13 +561,23 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
             );
           }
           setProgress(Math.round((elapsed / totalDuration) * 88));
-        }, 1000 / 30);
+          const frameCostMs = performance.now() - (startPerf + elapsed * 1000);
+          const nextDelay = Math.max(8, Math.round(1000 / 30 - frameCostMs));
+          window.setTimeout(step, nextDelay);
+        };
+        step();
       });
 
       const exactElapsedSec = Math.max(1, (performance.now() - startPerf) / 1000);
       const targetExactSec = Math.max(1, Math.min(exactElapsedSec + 0.1, totalDuration));
       // Hold final frame briefly so the complete ending & audio tail flush into the container
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
+      drawFrameAt(totalDuration);
+      try {
+        primaryVideoTrack?.requestFrame?.();
+      } catch {
+        // ignore
+      }
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
 
       audioEngine.stopAll();
       if (recorder.state !== "inactive") {
@@ -740,10 +791,10 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
                 className="text-xl font-semibold text-[#F4F1E8] leading-tight"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Export Short Video
+                Export Video (Short &amp; Long)
               </h2>
               <p className="mt-0.5 text-xs text-[#8B958F] tabular-nums">
-                {project.settings.aspectRatio} · {formatMmSs(totalDuration)} duration ·{" "}
+                {exportFormat} · {formatMmSs(totalDuration)} duration ·{" "}
                 {timelineSlides.length} slides
               </p>
             </div>
@@ -759,11 +810,50 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
         </div>
 
         <div className="py-5 space-y-4">
+          {/* Video Format: TikTok / Square / YouTube */}
+          <div>
+            <label className="block text-xs text-[#A0AAA4] mb-2">
+              Video Size / Format
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: "9:16", title: "TikTok", sub: "9:16 Reels" },
+                  { id: "1:1", title: "Square", sub: "1:1 Post" },
+                  { id: "16:9", title: "YouTube", sub: "16:9 Long" },
+                ] as const
+              ).map((fmt) => {
+                const active = exportFormat === fmt.id;
+                return (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    disabled={exporting}
+                    onClick={() => {
+                      setExportFormat(fmt.id);
+                      onChangeAspectRatio?.(fmt.id);
+                    }}
+                    className={`px-2.5 py-2.5 rounded-xl border text-center transition-all ${
+                      active
+                        ? "bg-[#1C2723] border-[#FFC847] text-white ring-1 ring-[#FFC847]/50"
+                        : "studio-3d-well border-[#222B27] text-[#9BA49E] hover:border-[#3A4741]"
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">{fmt.title}</div>
+                    <div className="text-[10px] font-mono text-[#FFC847] mt-0.5">
+                      {fmt.sub}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs text-[#A0AAA4] mb-2">Resolution</label>
             <div className="grid grid-cols-2 gap-2">
               {(["720p", "1080p"] as const).map((q) => {
-                const dims = getCanvasDimensions(project.settings.aspectRatio, q);
+                const dims = getCanvasDimensions(exportFormat, q);
                 return (
                   <button
                     key={q}
@@ -788,23 +878,47 @@ export function ExportModal({ open, onClose, project, theme }: ExportModalProps)
             </div>
           </div>
 
-          <label className="flex items-center justify-between px-3.5 py-2.5 studio-3d-well rounded-lg border border-[#222C28] cursor-pointer">
-            <div>
-              <div className="text-xs font-medium text-[#EAE8E1]">
-                Enforce Minimum 1 Min (Optional)
-              </div>
-              <div className="text-[11px] text-[#7E8882]">
-                Off = Unlimited exact timing matching your Ayat & audio
-              </div>
+          {/* Short or Long Video Duration Picker */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-[#EAE8E1]">
+                Video Length (Short / Long Video)
+              </label>
+              <span className="text-[11px] font-mono text-[#FFC847]">
+                {formatMmSs(totalDuration)}
+              </span>
             </div>
-            <input
-              type="checkbox"
-              disabled={exporting}
-              checked={enforceOneMinute}
-              onChange={(e) => setEnforceOneMinute(e.target.checked)}
-              className="accent-[#C8A252] w-4 h-4"
-            />
-          </label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[
+                { label: "Auto", sec: 0 },
+                { label: "1 Min", sec: 60 },
+                { label: "2 Min", sec: 120 },
+                { label: "3 Min", sec: 180 },
+                { label: "5 Min", sec: 300 },
+                { label: "10 Min", sec: 600 },
+                { label: "15 Min", sec: 900 },
+              ].map((opt) => (
+                <button
+                  key={opt.sec}
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => setTargetMinSec(opt.sec)}
+                  className={`py-2 px-1 rounded-lg text-[11px] font-bold border transition-all ${
+                    targetMinSec === opt.sec
+                      ? "bg-[#232010] border-[#FFC847] text-[#FFC847]"
+                      : "studio-3d-well border-[#222B27] text-[#9BA49E] hover:border-[#3D4E47]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-[#7E8882]">
+              {targetMinSec === 0
+                ? "Auto: Poori Ayat / Audio ki exact timing."
+                : `Long Video: Slides ${Math.round(targetMinSec / 60)} min tak smoothly repeat hokar save honge.`}
+            </p>
+          </div>
 
           <div className="text-xs text-[#8B958F] space-y-1.5 studio-3d-well p-3.5 rounded-lg border border-[#1E2623]">
             <div className="flex justify-between">

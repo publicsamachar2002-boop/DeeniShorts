@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Pause, Play, Plus, Search } from "lucide-react";
-import { QURAN_RECITERS, QURAN_TRANSLATIONS } from "../data/presets";
+import { ArrowLeft, Loader2, Pause, Play, Plus, Search } from "lucide-react";
+import {
+  HINDI_AUTHENTIC_EDITIONS,
+  QURAN_RECITERS,
+  QURAN_TRANSLATIONS,
+  URDU_DEOBAND_EDITIONS,
+} from "../data/presets";
 import { audioEngine } from "../utils/audioEngine";
 import { fetchAllSurahs, fetchSurahAyahs, resolvePlayableAudioUrl } from "../utils/quranClient";
 import { AudioTrackAsset, AyahEntry, SurahSummary, VideoSlide } from "../types";
@@ -20,7 +25,11 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
   const [surahSearch, setSurahSearch] = useState("");
   const [selectedSurah, setSelectedSurah] = useState<number>(94); // Surah Ash-Sharh
   const [reciter, setReciter] = useState<string>("ar.ahmedajamy");
-  const [translation, setTranslation] = useState<string>("en.sahih");
+  const [translation, setTranslation] = useState<string>("cdn:eng-muhammadtaqiusm");
+  const [includeUrdu, setIncludeUrdu] = useState<boolean>(true);
+  const [urduEdition, setUrduEdition] = useState<string>("cdn:urd-mahmoodulhassan");
+  const [includeHindi, setIncludeHindi] = useState<boolean>(true);
+  const [hindiEdition, setHindiEdition] = useState<string>("hi.farooq");
   const [fromAyah, setFromAyah] = useState<number>(1);
   const [toAyah, setToAyah] = useState<number>(6);
   const [ayahs, setAyahs] = useState<AyahEntry[]>([]);
@@ -30,6 +39,7 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
   const [syncProgress, setSyncProgress] = useState("");
   const [error, setError] = useState("");
   const [playingAyahNum, setPlayingAyahNum] = useState<number | null>(null);
+  const [mobilePane, setMobilePane] = useState<"list" | "reader">("reader");
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const loadSurahDirectory = async () => {
@@ -75,7 +85,15 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
     };
   }, []);
 
-  const loadAyahs = async (sNum: number, from: number, to: number, rec: string, tr: string) => {
+  const loadAyahs = async (
+    sNum: number,
+    from: number,
+    to: number,
+    rec: string,
+    tr: string,
+    urEd: string = includeUrdu ? urduEdition : "",
+    hiEd: string = includeHindi ? hindiEdition : ""
+  ) => {
     setLoadingAyahs(true);
     setError("");
     try {
@@ -85,6 +103,8 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
         to,
         reciter: rec,
         translation: tr,
+        urduEdition: urEd || undefined,
+        hindiEdition: hiEd || undefined,
       });
       setSurahMeta(data.surah);
       setAyahs(data.ayahs);
@@ -105,9 +125,17 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
     const maxAyah = info?.numberOfAyahs || 8;
     const clampedFrom = Math.min(Math.max(1, fromAyah), maxAyah);
     const clampedTo = Math.min(maxAyah, Math.max(clampedFrom, toAyah));
-    void loadAyahs(selectedSurah, clampedFrom, clampedTo, reciter, translation);
+    void loadAyahs(
+      selectedSurah,
+      clampedFrom,
+      clampedTo,
+      reciter,
+      translation,
+      includeUrdu ? urduEdition : "",
+      includeHindi ? hindiEdition : ""
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSurah, reciter, translation]);
+  }, [selectedSurah, reciter, translation, includeUrdu, urduEdition, includeHindi, hindiEdition]);
 
   const handleSurahPick = (s: SurahSummary) => {
     setSelectedSurah(s.number);
@@ -115,6 +143,7 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
     setToAyah(Math.min(s.numberOfAyahs, 6));
     previewAudioRef.current?.pause();
     setPlayingAyahNum(null);
+    setMobilePane("reader");
   };
 
   const applyRangePreset = (from: number, to: number) => {
@@ -189,6 +218,8 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
               id: `quran-${surahMeta.number}-${a.numberInSurah}-${Date.now()}`,
               arabic: a.arabic,
               translation: a.translation,
+              urduTranslation: includeUrdu ? a.urduTranslation : undefined,
+              hindiTranslation: includeHindi ? a.hindiTranslation : undefined,
               reference: `Surah ${surahMeta.englishName} ${surahMeta.number}:${a.numberInSurah}`,
               duration: realDur > 1 ? Number((realDur + 0.35).toFixed(1)) : fallbackDur,
               audioUrl: directAudio,
@@ -246,6 +277,8 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
             id: `quran-${surahMeta.number}-${a.numberInSurah}-${Date.now()}`,
             arabic: a.arabic,
             translation: a.translation,
+            urduTranslation: includeUrdu ? a.urduTranslation : undefined,
+            hindiTranslation: includeHindi ? a.hindiTranslation : undefined,
             reference: `Surah ${surahMeta.englishName} ${surahMeta.number}:${a.numberInSurah}`,
             duration,
             audioUrl: directAudio || undefined,
@@ -343,7 +376,7 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
           </div>
 
           <div>
-            <label className="block text-[11px] text-[#9BA49E] mb-1">Translation</label>
+            <label className="block text-[11px] text-[#9BA49E] mb-1">Primary Translation</label>
             <select
               value={translation}
               onChange={(e) => setTranslation(e.target.value)}
@@ -355,6 +388,54 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-[#0D1613] border border-[#273B33] space-y-2">
+            <label className="flex items-center justify-between text-[11px] text-[#F5E7C1] font-semibold cursor-pointer">
+              <span>Urdu Tarjuma (Ulama-e-Deoband)</span>
+              <input
+                type="checkbox"
+                checked={includeUrdu}
+                onChange={(e) => setIncludeUrdu(e.target.checked)}
+                className="accent-[#C8A252] w-3.5 h-3.5"
+              />
+            </label>
+            {includeUrdu && (
+              <select
+                value={urduEdition}
+                onChange={(e) => setUrduEdition(e.target.value)}
+                className="w-full px-2 py-1.5 text-[11px] bg-[#0B100E] border border-[#24342E] rounded-lg text-[#EAE8E1]"
+              >
+                {URDU_DEOBAND_EDITIONS.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <label className="flex items-center justify-between text-[11px] text-[#D8F0E4] font-semibold cursor-pointer pt-1 border-t border-[#1D2B25]">
+              <span>Hindi Tarjuma (Authentic)</span>
+              <input
+                type="checkbox"
+                checked={includeHindi}
+                onChange={(e) => setIncludeHindi(e.target.checked)}
+                className="accent-[#34D399] w-3.5 h-3.5"
+              />
+            </label>
+            {includeHindi && (
+              <select
+                value={hindiEdition}
+                onChange={(e) => setHindiEdition(e.target.value)}
+                className="w-full px-2 py-1.5 text-[11px] bg-[#0B100E] border border-[#24342E] rounded-lg text-[#EAE8E1]"
+              >
+                {HINDI_AUTHENTIC_EDITIONS.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -495,6 +576,23 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
                   {a.arabic}
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#9DA7A1]">{a.translation}</p>
+                {includeUrdu && a.urduTranslation && a.urduTranslation !== a.translation && (
+                  <p
+                    dir="rtl"
+                    style={{ fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif' }}
+                    className="text-xs leading-[2.0] text-[#F5E7C1]"
+                  >
+                    {a.urduTranslation}
+                  </p>
+                )}
+                {includeHindi && a.hindiTranslation && a.hindiTranslation !== a.translation && (
+                  <p
+                    style={{ fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif' }}
+                    className="text-[11px] leading-relaxed text-[#D8F0E4]"
+                  >
+                    {a.hindiTranslation}
+                  </p>
+                )}
               </div>
             ))}
           </div>
@@ -506,10 +604,21 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
   // Full-page Quran Browser view
   return (
     <div className="h-full flex overflow-hidden">
-      {/* Left Surah Directory */}
-      <aside className="w-72 shrink-0 border-r border-[#1E2623] bg-[#0E1210] flex flex-col">
-        <div className="p-4 border-b border-[#1E2623]">
-          <div className="relative">
+      {/* Left Surah Directory — full-screen toggle on mobile, fixed sidebar on desktop */}
+      <aside
+        className={`${
+          mobilePane === "list" ? "flex w-full" : "hidden lg:flex"
+        } lg:w-72 shrink-0 lg:border-r border-[#1E2623] bg-[#0E1210] flex-col`}
+      >
+        <div className="p-3 sm:p-4 border-b border-[#1E2623] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMobilePane("reader")}
+            className="lg:hidden px-2.5 py-2 rounded-lg text-xs font-bold bg-[#1A221F] border border-[#2C3A34] text-[#FFC847] whitespace-nowrap shrink-0"
+          >
+            Back
+          </button>
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-[#7D8781] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -560,22 +669,62 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
         </div>
       </aside>
 
-      {/* Main Ayah Workspace */}
-      <div className="flex-1 overflow-y-auto px-8 py-7">
+      {/* Main Ayah Workspace — full-screen on mobile */}
+      <div
+        className={`${
+          mobilePane === "reader" ? "flex-1" : "hidden lg:block lg:flex-1"
+        } overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 lg:py-7 min-w-0`}
+      >
         <div className="max-w-4xl mx-auto">
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#1E2623]">
+          <div className="flex items-center gap-2 lg:hidden mb-3">
+            <button
+              type="button"
+              onClick={() => setMobilePane("list")}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold bg-[#141E1B] border border-[#34D399]/50 text-[#86F7C7] whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              114 Surahs
+            </button>
+            <select
+              aria-label="Surah chunein"
+              value={selectedSurah}
+              onChange={(e) => {
+                const sNum = Number(e.target.value);
+                const found = surahs.find((s) => s.number === sNum);
+                if (found) {
+                  handleSurahPick(found);
+                } else {
+                  setSelectedSurah(sNum);
+                  setFromAyah(1);
+                  setToAyah(6);
+                }
+              }}
+              className="flex-1 min-w-0 max-w-full px-2.5 py-2 text-xs font-semibold bg-[#121917] border border-[#2C3E36] rounded-lg text-[#F4F1E8] focus:border-[#FFC847] focus:outline-none"
+            >
+              {loadingSurahs ? (
+                <option>Loading Surahs...</option>
+              ) : (
+                surahs.map((s) => (
+                  <option key={s.number} value={s.number}>
+                    {s.number}. {s.englishName} ({s.numberOfAyahs})
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-end justify-between gap-3 pb-4 lg:pb-6 border-b border-[#1E2623]">
             <div>
-              <p className="text-xs text-[#C8A252] mb-1.5">
-                Al-Quran Al-Kareem · Free Authentic Recitation Audio
+              <p className="text-xs text-[#C8A252] mb-1">
+                Al-Quran Al-Kareem · 22 Famous Imams &amp; Qaris
               </p>
               <h1
-                className="text-3xl font-semibold text-[#F4F1E8]"
+                className="text-2xl sm:text-3xl font-semibold text-[#F4F1E8]"
                 style={{ fontFamily: "var(--font-display)" }}
               >
                 {surahMeta ? `Surah ${surahMeta.englishName}` : "Loading Surah..."}
               </h1>
               {surahMeta && (
-                <p className="mt-1 text-xs text-[#8B958F]">
+                <p className="mt-0.5 text-xs text-[#8B958F]">
                   {surahMeta.englishNameTranslation} · {surahMeta.numberOfAyahs} verses
                 </p>
               )}
@@ -585,26 +734,26 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
               type="button"
               disabled={ayahs.length === 0 || loadingAyahs}
               onClick={handleUseAll}
-              className="flex items-center gap-2 px-5 py-2.5 text-xs font-semibold studio-3d-btn-gold rounded-lg disabled:opacity-50"
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold studio-3d-btn-gold rounded-xl disabled:opacity-50"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               {syncProgress ||
-                `Add Ayat ${fromAyah}–${Math.min(toAyah, surahMeta?.numberOfAyahs || toAyah)} (${ayahs.length} slides)`}
+                `Continue → Video Banayein (Ayat ${fromAyah}–${Math.min(toAyah, surahMeta?.numberOfAyahs || toAyah)})`}
             </button>
           </div>
 
-          <div className="py-5 grid grid-cols-1 md:grid-cols-4 gap-3 border-b border-[#18201D]">
-            <div>
+          <div className="py-4 grid grid-cols-1 md:grid-cols-4 gap-3 border-b border-[#18201D]">
+            <div className="min-w-0">
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[11px] text-[#8B958F]">Reciter (Qari)</label>
+                <label className="text-[11px] font-bold text-[#F5E7C1]">Imam / Qari Badlein</label>
                 <span className="text-[10px] font-mono tabular-nums text-[#C8A252]">
-                  {QURAN_RECITERS.length} famous
+                  {QURAN_RECITERS.length} Imams
                 </span>
               </div>
               <select
                 value={reciter}
                 onChange={(e) => setReciter(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-[#121715] border border-[#242E2A] rounded-lg text-[#EAE8E1] focus:border-[#C8A252] focus:outline-none"
+                className="w-full max-w-full min-w-0 px-3 py-2 text-xs bg-[#121715] border border-[#C8A252]/45 rounded-lg text-[#EAE8E1] focus:border-[#FFC847] focus:outline-none"
               >
                 <optgroup label="Featured & Haramain Qaris">
                   {QURAN_RECITERS.filter((r) => r.featured).map((r) => (
@@ -622,12 +771,12 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
                 </optgroup>
               </select>
             </div>
-            <div>
-              <label className="block text-[11px] text-[#8B958F] mb-1.5">Translation</label>
+            <div className="min-w-0">
+              <label className="block text-[11px] font-semibold text-[#B5C2BC] mb-1.5">English Translation</label>
               <select
                 value={translation}
                 onChange={(e) => setTranslation(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-[#121715] border border-[#242E2A] rounded-lg text-[#EAE8E1] focus:border-[#C8A252] focus:outline-none"
+                className="w-full max-w-full min-w-0 px-3 py-2 text-xs bg-[#121715] border border-[#242E2A] rounded-lg text-[#EAE8E1] focus:border-[#C8A252] focus:outline-none"
               >
                 {QURAN_TRANSLATIONS.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -674,6 +823,57 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
               >
                 Load Ayah Range
               </button>
+            </div>
+          </div>
+
+          <div className="py-4 grid grid-cols-1 md:grid-cols-2 gap-3 border-b border-[#18201D]">
+            <div className="p-3 rounded-xl bg-[#101815] border border-[#2B3D34] space-y-2">
+              <label className="flex items-center justify-between text-xs font-bold text-[#F5E7C1] cursor-pointer">
+                <span>Urdu Tarjuma (Ulama-e-Deoband)</span>
+                <input
+                  type="checkbox"
+                  checked={includeUrdu}
+                  onChange={(e) => setIncludeUrdu(e.target.checked)}
+                  className="accent-[#C8A252] w-4 h-4"
+                />
+              </label>
+              {includeUrdu && (
+                <select
+                  value={urduEdition}
+                  onChange={(e) => setUrduEdition(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-[#0B100E] border border-[#24342E] rounded-lg text-[#EAE8E1]"
+                >
+                  {URDU_DEOBAND_EDITIONS.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="p-3 rounded-xl bg-[#101815] border border-[#2B3D34] space-y-2">
+              <label className="flex items-center justify-between text-xs font-bold text-[#D8F0E4] cursor-pointer">
+                <span>Hindi Tarjuma (Authentic Scholarly)</span>
+                <input
+                  type="checkbox"
+                  checked={includeHindi}
+                  onChange={(e) => setIncludeHindi(e.target.checked)}
+                  className="accent-[#34D399] w-4 h-4"
+                />
+              </label>
+              {includeHindi && (
+                <select
+                  value={hindiEdition}
+                  onChange={(e) => setHindiEdition(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-[#0B100E] border border-[#24342E] rounded-lg text-[#EAE8E1]"
+                >
+                  {HINDI_AUTHENTIC_EDITIONS.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -767,16 +967,47 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
                   </div>
                   <p
                     dir="rtl"
-                    className="text-2xl lg:text-3xl leading-[2.1] text-[#F5F2EA]"
+                    className="text-2xl sm:text-[27px] lg:text-3xl font-bold leading-[2.05] text-[#FFF9EA]"
                     style={{ fontFamily: arabicFontFamily || "var(--font-arabic)" }}
                   >
                     {a.arabic}
                   </p>
-                  <p className="text-sm leading-relaxed text-[#B2BBB5] max-w-3xl">
+                  <p className="text-sm font-semibold leading-relaxed text-[#D8E2DD] max-w-3xl">
                     {a.translation}
                   </p>
+                  {includeUrdu && a.urduTranslation && a.urduTranslation !== a.translation && (
+                    <p
+                      dir="rtl"
+                      style={{ fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif' }}
+                      className="text-[17px] font-bold leading-[2.05] text-[#F7ECCE] max-w-3xl"
+                    >
+                      {a.urduTranslation}
+                    </p>
+                  )}
+                  {includeHindi && a.hindiTranslation && a.hindiTranslation !== a.translation && (
+                    <p
+                      style={{ fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif' }}
+                      className="text-sm font-bold leading-relaxed text-[#E3F5EE] max-w-3xl"
+                    >
+                      {a.hindiTranslation}
+                    </p>
+                  )}
                 </div>
               ))}
+              {ayahs.length > 0 && (
+                <div className="pt-5">
+                  <button
+                    type="button"
+                    disabled={loadingAyahs}
+                    onClick={handleUseAll}
+                    className="w-full flex items-center justify-center gap-2 px-5 py-3 text-sm font-extrabold studio-3d-btn-gold rounded-xl disabled:opacity-50"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    {syncProgress ||
+                      `Continue → Video Taiyar Karein (Ayat ${fromAyah}–${Math.min(toAyah, surahMeta?.numberOfAyahs || toAyah)})`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

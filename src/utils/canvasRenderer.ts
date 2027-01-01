@@ -1,5 +1,6 @@
 import { resolveBackdrop } from "../data/luxuryBackdrops";
 import { getArabicFontPreset, getWordHighlightPalette } from "../data/presets";
+import { getUrduFontPreset } from "../data/urduFonts";
 import {
   AspectRatioKey,
   DepthMotifType,
@@ -1995,50 +1996,147 @@ export function renderVideoFrame({
       floatY = (1 - enterEase) * 14 * scale;
     }
 
-    const contentWidth = w * 0.78;
+    const contentWidth = w * 0.84;
     const centerX =
       settings.textAlign === "left"
-        ? w * 0.11
+        ? w * 0.08
         : settings.textAlign === "right"
-        ? w * 0.89
+        ? w * 0.92
         : w / 2;
 
     const arabicPreset = getArabicFontPreset(settings.arabicFont);
-    const arabicSize = Math.round(
-      settings.arabicFontSize * arabicPreset.sizeScale * scale * (w < h ? 1 : 0.88)
-    );
-    const transSize = Math.round(settings.translationFontSize * scale * (w < h ? 1 : 0.9));
+    const urduPreset = getUrduFontPreset(settings.urduFont);
+    const mainText = slide.arabic.trim();
+    const hasArabicScript = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(mainText);
+    const hasUrduLetters = /[پچٹڈڑژگےںۂھک]/.test(mainText);
+    const hasHindiScript = /[\u0900-\u097F]/.test(mainText);
+    const isMainRtl = hasArabicScript;
+    const isMainUrdu = hasArabicScript && hasUrduLetters;
+    const isMainLatin = !hasArabicScript && !hasHindiScript;
 
-    const arabicFont = `${arabicPreset.weight} ${arabicSize}px ${arabicPreset.family}`;
-    const bodyFontFamily =
-      theme.fontPair === "editorial"
-        ? `"Cormorant Garamond", Georgia, serif`
-        : `"Plus Jakarta Sans", system-ui, sans-serif`;
-    const transFont = `500 ${transSize}px ${bodyFontFamily}`;
-    const refFont = `500 ${Math.round(18 * scale)}px "JetBrains Mono", monospace`;
+    const baseSizeFactor = isMainLatin
+      ? 0.88
+      : isMainUrdu
+      ? 1.02 * urduPreset.sizeScale
+      : hasHindiScript
+      ? 0.9
+      : arabicPreset.sizeScale * 1.18;
+    const mainLineMult = isMainUrdu
+      ? urduPreset.lineHeightMult
+      : isMainLatin
+      ? 1.34
+      : hasHindiScript
+      ? 1.44
+      : Math.max(1.52, arabicPreset.lineHeightMult);
+    const arabicSize = Math.round(
+      settings.arabicFontSize * baseSizeFactor * scale * (w < h ? 1.02 : 0.92)
+    );
+    const transSize = Math.round(settings.translationFontSize * scale * (w < h ? 1.06 : 0.96));
+
+    const mainFontFamily = isMainUrdu
+      ? urduPreset.family
+      : hasHindiScript
+      ? `"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`
+      : isMainLatin
+      ? theme.fontPair === "modern"
+        ? `"Plus Jakarta Sans", system-ui, sans-serif`
+        : `"Cormorant Garamond", Georgia, serif`
+      : arabicPreset.family;
+    const mainWeight = isMainLatin
+      ? 800
+      : hasHindiScript
+      ? 800
+      : isMainUrdu
+      ? Math.max(700, Number(urduPreset.weight) || 700)
+      : Math.max(700, Number(arabicPreset.weight) || 700);
+    const arabicFont = `${mainWeight} ${arabicSize}px ${mainFontFamily}`;
+
+    const transText = slide.translation.trim();
+    const transHasArabic = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(transText);
+    const transHasUrdu = /[پچٹڈڑژگےںۂھک]/.test(transText);
+    const transHasHindi = /[\u0900-\u097F]/.test(transText);
+    const bodyFontFamily = transHasUrdu
+      ? `"Noto Nastaliq Urdu", "Amiri", serif`
+      : transHasArabic
+      ? `"Amiri", "Traditional Arabic", serif`
+      : transHasHindi
+      ? `"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`
+      : theme.fontPair === "editorial"
+      ? `"Cormorant Garamond", Georgia, serif`
+      : `"Plus Jakarta Sans", system-ui, sans-serif`;
+    const transFont = `700 ${transSize}px ${bodyFontFamily}`;
+    const refFont = `700 ${Math.round(20 * scale)}px "JetBrains Mono", monospace`;
 
     let arabicLines: string[] = [];
-    if (settings.showArabic && slide.arabic.trim()) {
+    if (settings.showArabic && mainText) {
       ctx.font = arabicFont;
       arabicLines = wrapTextLines(ctx, slide.arabic, contentWidth);
     }
 
     let transLines: string[] = [];
-    if (settings.showTranslation && slide.translation.trim()) {
+    if (settings.showTranslation && transText) {
       ctx.font = transFont;
       transLines = wrapTextLines(ctx, slide.translation, contentWidth);
     }
 
-    const arabicLineH = arabicSize * arabicPreset.lineHeightMult;
-    const transLineH = transSize * 1.48;
-    const blockGap = arabicLines.length && transLines.length ? 30 * scale : 0;
-    const refGap = settings.showReference && slide.reference ? 34 * scale : 0;
+    const urduRaw = (slide.urduTranslation || "").trim();
+    const hindiRaw = (slide.hindiTranslation || "").trim();
+    const showUrduLine =
+      settings.showUrduTranslation !== false && Boolean(urduRaw) && urduRaw !== transText;
+    const showHindiLine =
+      settings.showHindiTranslation !== false && Boolean(hindiRaw) && hindiRaw !== transText;
+
+    const activeExtraCount = (showUrduLine ? 1 : 0) + (showHindiLine ? 1 : 0);
+    const transScaleAdj = activeExtraCount >= 2 ? 0.94 : activeExtraCount === 1 ? 1.04 : 1.15;
+    const effTransSize = Math.round(transSize * transScaleAdj);
+    const effTransFont = `700 ${effTransSize}px ${bodyFontFamily}`;
+    if (transLines.length > 0) {
+      ctx.font = effTransFont;
+      transLines = wrapTextLines(ctx, slide.translation, contentWidth);
+    }
+
+    const urduWeight = Math.max(700, Number(urduPreset.weight) || 700);
+    const urduSize = Math.round(
+      Math.max(22 * scale, transSize * urduPreset.sizeScale * (activeExtraCount >= 2 ? 1.08 : 1.2))
+    );
+    const urduFont = `${urduWeight} ${urduSize}px ${urduPreset.family}`;
+    let urduLines: string[] = [];
+    if (showUrduLine) {
+      ctx.font = urduFont;
+      urduLines = wrapTextLines(ctx, urduRaw, contentWidth);
+    }
+
+    const hindiSize = Math.round(
+      Math.max(20 * scale, transSize * (activeExtraCount >= 2 ? 0.95 : 1.06))
+    );
+    const hindiFont = `700 ${hindiSize}px "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+    let hindiLines: string[] = [];
+    if (showHindiLine) {
+      ctx.font = hindiFont;
+      hindiLines = wrapTextLines(ctx, hindiRaw, contentWidth);
+    }
+
+    const arabicLineH = arabicSize * mainLineMult;
+    const transLineH = effTransSize * (transHasUrdu ? 1.78 : 1.38);
+    const urduLineH = urduSize * Math.max(1.52, urduPreset.lineHeightMult);
+    const hindiLineH = hindiSize * 1.44;
+    const hasAnySub = transLines.length > 0 || urduLines.length > 0 || hindiLines.length > 0;
+    const blockGap = arabicLines.length && hasAnySub ? (activeExtraCount >= 2 ? 22 : 28) * scale : 0;
+    const urduGap = urduLines.length && transLines.length ? 14 * scale : 0;
+    const hindiGap =
+      hindiLines.length && (transLines.length || urduLines.length) ? 14 * scale : 0;
+    const refGap = settings.showReference && slide.reference ? 30 * scale : 0;
     const totalH =
       arabicLines.length * arabicLineH +
       blockGap +
       transLines.length * transLineH +
+      urduGap +
+      urduLines.length * urduLineH +
+      hindiGap +
+      hindiLines.length * hindiLineH +
       refGap;
 
+    const blockFit = Math.min(1, (h * 0.64) / Math.max(1, totalH));
     const anchorY = h * 0.45 + settings.textVerticalOffset * scale;
 
     // Behind-Ayah luminous halo effect for celestial / Ramadan signature animations
@@ -2083,10 +2181,14 @@ export function renderVideoFrame({
       ctx.restore();
     }
 
+    const outlineColor = theme.isLight ? "rgba(255,252,244,0.82)" : "rgba(0,0,0,0.72)";
+    const arabicStrokeW = Math.max(2.2, 3.8 * scale);
+    const subStrokeW = Math.max(1.8, 3.0 * scale);
+
     ctx.save();
     ctx.globalAlpha = envelope;
     ctx.translate(w / 2, anchorY + floatY);
-    ctx.scale(textScaleX, textScaleY);
+    ctx.scale(textScaleX * blockFit, textScaleY * blockFit);
     ctx.translate(-w / 2, -anchorY);
 
     ctx.textAlign = settings.textAlign;
@@ -2098,9 +2200,9 @@ export function renderVideoFrame({
     if (arabicLines.length > 0 || transLines.length > 0) {
       ctx.save();
       ctx.strokeStyle = theme.accentColor;
-      ctx.globalAlpha = envelope * 0.72;
-      ctx.lineWidth = Math.max(1.2, scale * 1.5);
-      const divW = (52 + enterEase * 32) * scale;
+      ctx.globalAlpha = envelope * 0.78;
+      ctx.lineWidth = Math.max(1.4, scale * 1.8);
+      const divW = (62 + enterEase * 36) * scale;
       const dx =
         settings.textAlign === "left"
           ? centerX
@@ -2113,7 +2215,7 @@ export function renderVideoFrame({
       ctx.stroke();
       // Center diamond star emblem
       ctx.fillStyle = theme.accentColor;
-      drawStarPolygon(ctx, dx + divW / 2, cursorY - 26 * scale, 4, 6 * scale, 2.5 * scale);
+      drawStarPolygon(ctx, dx + divW / 2, cursorY - 26 * scale, 4, 6.5 * scale, 2.8 * scale);
       ctx.fill();
       ctx.restore();
     }
@@ -2121,7 +2223,7 @@ export function renderVideoFrame({
     if (arabicLines.length > 0) {
       ctx.save();
       ctx.font = arabicFont;
-      ctx.direction = "rtl";
+      ctx.direction = isMainRtl ? "rtl" : "ltr";
       const useShimmer = anim === "goldenShimmer";
       const highlightOn = settings.wordHighlightEnabled !== false;
       const highlightPalette = getWordHighlightPalette(settings.wordHighlightPalette);
@@ -2154,20 +2256,36 @@ export function renderVideoFrame({
         grad.addColorStop(0.5, theme.accentColor);
         grad.addColorStop(1, theme.primaryTextColor);
         ctx.fillStyle = grad;
+      } else if (isMainUrdu && urduPreset.gradientStops && !theme.isLight) {
+        const uGrad = ctx.createLinearGradient(
+          centerX - contentWidth * 0.4,
+          cursorY,
+          centerX + contentWidth * 0.4,
+          cursorY + arabicLines.length * arabicLineH
+        );
+        uGrad.addColorStop(0, urduPreset.gradientStops[0]);
+        uGrad.addColorStop(1, urduPreset.gradientStops[1]);
+        ctx.fillStyle = uGrad;
+      } else if (isMainUrdu && urduPreset.textColor && !theme.isLight) {
+        ctx.fillStyle = urduPreset.textColor;
       } else {
-        ctx.fillStyle = theme.primaryTextColor;
+        ctx.fillStyle = theme.isLight ? theme.primaryTextColor : "#FFFDF6";
       }
 
       const defaultShadowColor =
         !theme.isLight
           ? anim === "celestialReveal" || anim === "ramadanGlow" || anim === "hilalReveal"
-            ? `${theme.accentColor}88`
-            : "rgba(0,0,0,0.48)"
-          : "transparent";
+            ? `${theme.accentColor}AA`
+            : "rgba(0,0,0,0.68)"
+          : "rgba(0,0,0,0.12)";
       const defaultShadowBlur = !theme.isLight
-        ? (anim === "ramadanGlow" ? 28 : anim === "celestialReveal" || anim === "hilalReveal" ? 22 : 14) *
+        ? (anim === "ramadanGlow" ? 30 : anim === "celestialReveal" || anim === "hilalReveal" ? 24 : 16) *
           scale
-        : 0;
+        : 6 * scale;
+      const arabicStrokeStyle =
+        isMainUrdu && urduPreset.strokeColor && !theme.isLight
+          ? urduPreset.strokeColor
+          : outlineColor;
 
       if (anim === "typewriterNoor") {
         const fullChars = arabicLines.reduce((acc, l) => acc + l.length, 0);
@@ -2179,12 +2297,22 @@ export function renderVideoFrame({
         const cursorColor = highlightOn
           ? getWordColor(Math.max(0, activeWordIdx))
           : theme.accentColor;
-        ctx.shadowColor = defaultShadowColor;
-        ctx.shadowBlur = defaultShadowBlur;
         arabicLines.forEach((line) => {
           const show = line.slice(0, Math.max(0, remaining));
           remaining -= line.length;
           if (show) {
+            ctx.save();
+            ctx.lineJoin = "round";
+            ctx.miterLimit = 2;
+            ctx.lineWidth = arabicStrokeW;
+            ctx.strokeStyle = arabicStrokeStyle;
+            ctx.shadowColor = "transparent";
+            ctx.shadowBlur = 0;
+            ctx.strokeText(show, centerX, cursorY + arabicLineH / 2);
+            ctx.restore();
+
+            ctx.shadowColor = defaultShadowColor;
+            ctx.shadowBlur = defaultShadowBlur;
             ctx.fillText(show, centerX, cursorY + arabicLineH / 2);
             if (remaining <= 0 && remaining > -line.length && slideProgress < 0.78) {
               const sw = ctx.measureText(show).width;
@@ -2209,7 +2337,7 @@ export function renderVideoFrame({
       } else if (highlightOn || anim === "wordByWord") {
         const isWordReveal = anim === "wordByWord";
         const totalWords = Math.max(1, allArabicWords.length);
-        const spaceGap = Math.max(arabicSize * 0.25, ctx.measureText(" ").width);
+        const spaceGap = Math.max(arabicSize * 0.27, ctx.measureText(" ").width);
         let wordIndex = 0;
 
         arabicLines.forEach((line) => {
@@ -2218,17 +2346,22 @@ export function renderVideoFrame({
           const lineW =
             widths.reduce((a, b) => a + b, 0) + spaceGap * Math.max(0, words.length - 1);
 
-          let rightEdge =
-            settings.textAlign === "right"
+          let wordEdge = isMainRtl
+            ? settings.textAlign === "right"
               ? centerX
               : settings.textAlign === "left"
               ? centerX + lineW
-              : centerX + lineW / 2;
+              : centerX + lineW / 2
+            : settings.textAlign === "left"
+            ? centerX
+            : settings.textAlign === "right"
+            ? centerX - lineW
+            : centerX - lineW / 2;
 
-          ctx.textAlign = "right";
+          ctx.textAlign = isMainRtl ? "right" : "left";
           words.forEach((word, wi) => {
             const wordW = widths[wi];
-            const wordMidX = rightEdge - wordW / 2;
+            const wordMidX = isMainRtl ? wordEdge - wordW / 2 : wordEdge + wordW / 2;
             const wordMidY = cursorY + arabicLineH / 2;
 
             const isActive = highlightOn && wordIndex === activeWordIdx;
@@ -2250,8 +2383,8 @@ export function renderVideoFrame({
               const slotLen = Math.max(0.01, (slot?.end || 1) - (slot?.start || 0));
               const localP = Math.max(0, Math.min(1, (slideProgress - (slot?.start || 0)) / slotLen));
               const popCurve = Math.sin(Math.min(1, localP) * Math.PI);
-              const activeScale = 1 + popCurve * 0.085;
-              const activeLift = -popCurve * 4 * scale;
+              const activeScale = 1 + popCurve * 0.095;
+              const activeLift = -popCurve * 4.5 * scale;
 
               // Draw backdrop highlight pill / soft glow aura / animated underline
               ctx.save();
@@ -2264,16 +2397,16 @@ export function renderVideoFrame({
               const boxY = wordMidY + activeLift - boxH / 2;
 
               if (highlightStyle === "pill") {
-                ctx.fillStyle = hexToRgba(activeColor, theme.isLight ? 0.28 : 0.24);
-                ctx.strokeStyle = hexToRgba(activeColor, 0.78);
-                ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+                ctx.fillStyle = hexToRgba(activeColor, theme.isLight ? 0.28 : 0.26);
+                ctx.strokeStyle = hexToRgba(activeColor, 0.85);
+                ctx.lineWidth = Math.max(1.4, 2.0 * scale);
                 drawRoundedRectPath(ctx, boxX, boxY, boxW, boxH, Math.min(16 * scale, boxH * 0.42));
                 ctx.shadowColor = activeColor;
                 ctx.shadowBlur = 18 * scale;
                 ctx.fill();
                 ctx.stroke();
               } else if (highlightStyle === "underline") {
-                const barH = Math.max(3, 4.5 * scale);
+                const barH = Math.max(3.5, 5 * scale);
                 const barW = Math.max(16 * scale, wordW * (0.6 + 0.4 * Math.min(1, localP * 1.6)));
                 ctx.fillStyle = activeColor;
                 ctx.shadowColor = activeColor;
@@ -2289,7 +2422,7 @@ export function renderVideoFrame({
                 ctx.fill();
               } else {
                 // Soft luminous radial aura halo ("glow")
-                const haloR = Math.max(boxW * 0.65, arabicSize * 0.95);
+                const haloR = Math.max(boxW * 0.68, arabicSize * 0.98);
                 const halo = ctx.createRadialGradient(
                   wordMidX,
                   wordMidY + activeLift,
@@ -2298,8 +2431,8 @@ export function renderVideoFrame({
                   wordMidY + activeLift,
                   haloR
                 );
-                halo.addColorStop(0, hexToRgba(activeColor, theme.isLight ? 0.3 : 0.36));
-                halo.addColorStop(0.55, hexToRgba(activeColor, 0.12));
+                halo.addColorStop(0, hexToRgba(activeColor, theme.isLight ? 0.34 : 0.4));
+                halo.addColorStop(0.55, hexToRgba(activeColor, 0.14));
                 halo.addColorStop(1, "transparent");
                 ctx.fillStyle = halo;
                 ctx.beginPath();
@@ -2308,24 +2441,22 @@ export function renderVideoFrame({
               }
               ctx.restore();
 
-              // Draw highlighted Arabic word scaled smoothly from its center
+              // Draw highlighted Arabic word scaled smoothly with crisp bold contour
               ctx.save();
               ctx.globalAlpha = envelope * revealAlpha;
               ctx.translate(wordMidX, wordMidY + lift + activeLift);
               ctx.scale(activeScale, activeScale);
               ctx.textAlign = "center";
+              ctx.lineJoin = "round";
+              ctx.miterLimit = 2;
+              ctx.lineWidth = arabicStrokeW;
+              ctx.strokeStyle = theme.isLight ? "rgba(18,16,12,0.8)" : "rgba(0,0,0,0.78)";
+              ctx.shadowColor = "transparent";
+              ctx.shadowBlur = 0;
+              ctx.strokeText(word, 0, 0);
               ctx.fillStyle = activeColor;
-              if (theme.isLight) {
-                ctx.lineJoin = "round";
-                ctx.lineWidth = Math.max(1.6, 2.4 * scale);
-                ctx.strokeStyle = "rgba(18,16,12,0.72)";
-                ctx.strokeText(word, 0, 0);
-                ctx.shadowColor = hexToRgba(activeColor, 0.55);
-                ctx.shadowBlur = 10 * scale;
-              } else {
-                ctx.shadowColor = activeColor;
-                ctx.shadowBlur = 24 * scale;
-              }
+              ctx.shadowColor = theme.isLight ? hexToRgba(activeColor, 0.55) : activeColor;
+              ctx.shadowBlur = (theme.isLight ? 12 : 26) * scale;
               ctx.fillText(word, 0, 0);
               ctx.restore();
             } else {
@@ -2334,34 +2465,75 @@ export function renderVideoFrame({
                 !highlightOn || activeWordIdx === -1
                   ? 1
                   : isPast
-                  ? 0.96
-                  : 0.72;
+                  ? 0.98
+                  : 0.88;
               ctx.globalAlpha = envelope * revealAlpha * stateAlpha;
-              if (useShimmer) {
-                // keep shimmer gradient fill
+              ctx.lineJoin = "round";
+              ctx.miterLimit = 2;
+              ctx.lineWidth = arabicStrokeW;
+              ctx.strokeStyle = arabicStrokeStyle;
+              ctx.shadowColor = "transparent";
+              ctx.shadowBlur = 0;
+              ctx.strokeText(word, wordEdge, wordMidY + lift);
+
+              if (useShimmer || (isMainUrdu && urduPreset.gradientStops && !theme.isLight)) {
+                ctx.shadowColor =
+                  isMainUrdu && urduPreset.glowColor && !theme.isLight
+                    ? urduPreset.glowColor
+                    : defaultShadowColor;
+                ctx.shadowBlur =
+                  isMainUrdu && urduPreset.glowColor && !theme.isLight
+                    ? 20 * scale
+                    : defaultShadowBlur;
               } else if (isPast && highlightPalette.colors.length > 1) {
-                // Subtle pastel tint on recited words in Multi-Color mode
-                ctx.fillStyle = theme.primaryTextColor;
-                ctx.shadowColor = hexToRgba(activeColor, 0.32);
-                ctx.shadowBlur = 10 * scale;
+                ctx.fillStyle = theme.isLight ? theme.primaryTextColor : "#FFFDF6";
+                ctx.shadowColor = hexToRgba(activeColor, 0.36);
+                ctx.shadowBlur = 12 * scale;
               } else {
-                ctx.fillStyle = theme.primaryTextColor;
-                ctx.shadowColor = defaultShadowColor;
-                ctx.shadowBlur = defaultShadowBlur;
+                ctx.fillStyle =
+                  isMainUrdu && urduPreset.textColor && !theme.isLight
+                    ? urduPreset.textColor
+                    : theme.isLight
+                    ? theme.primaryTextColor
+                    : "#FFFDF6";
+                ctx.shadowColor =
+                  isMainUrdu && urduPreset.glowColor && !theme.isLight
+                    ? urduPreset.glowColor
+                    : defaultShadowColor;
+                ctx.shadowBlur =
+                  isMainUrdu && urduPreset.glowColor && !theme.isLight
+                    ? 20 * scale
+                    : defaultShadowBlur;
               }
-              ctx.fillText(word, rightEdge, wordMidY + lift);
+              ctx.fillText(word, wordEdge, wordMidY + lift);
               ctx.restore();
             }
 
-            rightEdge -= wordW + spaceGap;
+            wordEdge += isMainRtl ? -(wordW + spaceGap) : wordW + spaceGap;
             wordIndex += 1;
           });
           cursorY += arabicLineH;
         });
       } else {
-        ctx.shadowColor = defaultShadowColor;
-        ctx.shadowBlur = defaultShadowBlur;
         arabicLines.forEach((line) => {
+          ctx.save();
+          ctx.lineJoin = "round";
+          ctx.miterLimit = 2;
+          ctx.lineWidth = arabicStrokeW;
+          ctx.strokeStyle = arabicStrokeStyle;
+          ctx.shadowColor = "transparent";
+          ctx.shadowBlur = 0;
+          ctx.strokeText(line, centerX, cursorY + arabicLineH / 2);
+          ctx.restore();
+
+          ctx.shadowColor =
+            isMainUrdu && urduPreset.glowColor && !theme.isLight
+              ? urduPreset.glowColor
+              : defaultShadowColor;
+          ctx.shadowBlur =
+            isMainUrdu && urduPreset.glowColor && !theme.isLight
+              ? 20 * scale
+              : defaultShadowBlur;
           ctx.fillText(line, centerX, cursorY + arabicLineH / 2);
           cursorY += arabicLineH;
         });
@@ -2370,22 +2542,92 @@ export function renderVideoFrame({
       cursorY += blockGap;
     }
 
+    const transDelay = anim === "wordByWord" || anim === "typewriterNoor" ? 0.25 : 0.08;
+    const transAlpha = Math.max(0, Math.min(1, (slideProgress - transDelay) / 0.18));
+
     if (transLines.length > 0) {
       ctx.save();
-      const transDelay = anim === "wordByWord" || anim === "typewriterNoor" ? 0.25 : 0.08;
-      const transAlpha = Math.max(0, Math.min(1, (slideProgress - transDelay) / 0.18));
       ctx.globalAlpha = envelope * transAlpha;
-      ctx.font = transFont;
-      ctx.direction = "ltr";
+      ctx.font = effTransFont;
+      ctx.direction = transHasArabic ? "rtl" : "ltr";
       ctx.textAlign = settings.textAlign;
-      ctx.fillStyle = theme.secondaryTextColor;
-      if (!theme.isLight) {
-        ctx.shadowColor = "rgba(0,0,0,0.42)";
-        ctx.shadowBlur = 10 * scale;
-      }
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.lineWidth = subStrokeW;
+      ctx.strokeStyle = outlineColor;
+      ctx.fillStyle = theme.isLight ? theme.primaryTextColor : "#FAF7F0";
       transLines.forEach((line) => {
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur = 0;
+        ctx.strokeText(line, centerX, cursorY + transLineH / 2);
+        ctx.shadowColor = theme.isLight ? "rgba(0,0,0,0.08)" : "rgba(0,0,0,0.68)";
+        ctx.shadowBlur = (theme.isLight ? 4 : 12) * scale;
         ctx.fillText(line, centerX, cursorY + transLineH / 2);
         cursorY += transLineH;
+      });
+      ctx.restore();
+    }
+
+    if (urduLines.length > 0) {
+      cursorY += urduGap;
+      ctx.save();
+      ctx.globalAlpha = envelope * transAlpha;
+      ctx.font = urduFont;
+      ctx.direction = "rtl";
+      ctx.textAlign = settings.textAlign;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.lineWidth = subStrokeW * 1.05;
+      ctx.strokeStyle = urduPreset.strokeColor && !theme.isLight ? urduPreset.strokeColor : outlineColor;
+      if (urduPreset.gradientStops && !theme.isLight) {
+        const ug = ctx.createLinearGradient(
+          centerX - contentWidth * 0.35,
+          cursorY,
+          centerX + contentWidth * 0.35,
+          cursorY + urduLines.length * urduLineH
+        );
+        ug.addColorStop(0, urduPreset.gradientStops[0]);
+        ug.addColorStop(1, urduPreset.gradientStops[1]);
+        ctx.fillStyle = ug;
+      } else {
+        ctx.fillStyle = theme.isLight
+          ? theme.primaryTextColor
+          : urduPreset.textColor || "#FFEEC2";
+      }
+      urduLines.forEach((line) => {
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur = 0;
+        ctx.strokeText(line, centerX, cursorY + urduLineH / 2);
+        ctx.shadowColor = theme.isLight
+          ? "rgba(0,0,0,0.1)"
+          : urduPreset.glowColor || "rgba(0,0,0,0.72)";
+        ctx.shadowBlur = theme.isLight ? 4 * scale : urduPreset.glowColor ? 18 * scale : 14 * scale;
+        ctx.fillText(line, centerX, cursorY + urduLineH / 2);
+        cursorY += urduLineH;
+      });
+      ctx.restore();
+    }
+
+    if (hindiLines.length > 0) {
+      cursorY += hindiGap;
+      ctx.save();
+      ctx.globalAlpha = envelope * transAlpha;
+      ctx.font = hindiFont;
+      ctx.direction = "ltr";
+      ctx.textAlign = settings.textAlign;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.lineWidth = subStrokeW;
+      ctx.strokeStyle = outlineColor;
+      ctx.fillStyle = theme.isLight ? theme.primaryTextColor : "#EAFFF4";
+      hindiLines.forEach((line) => {
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur = 0;
+        ctx.strokeText(line, centerX, cursorY + hindiLineH / 2);
+        ctx.shadowColor = theme.isLight ? "rgba(0,0,0,0.08)" : "rgba(0,0,0,0.68)";
+        ctx.shadowBlur = (theme.isLight ? 4 : 12) * scale;
+        ctx.fillText(line, centerX, cursorY + hindiLineH / 2);
+        cursorY += hindiLineH;
       });
       ctx.restore();
     }
@@ -2394,8 +2636,13 @@ export function renderVideoFrame({
       ctx.save();
       ctx.font = refFont;
       ctx.textAlign = settings.textAlign;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.lineWidth = Math.max(1.5, 2.4 * scale);
+      ctx.strokeStyle = outlineColor;
       ctx.fillStyle = theme.accentColor;
-      ctx.globalAlpha = envelope * 0.94;
+      ctx.globalAlpha = envelope * 0.96;
+      ctx.strokeText(slide.reference.trim(), centerX, cursorY + refGap);
       ctx.fillText(slide.reference.trim(), centerX, cursorY + refGap);
       ctx.restore();
     }
