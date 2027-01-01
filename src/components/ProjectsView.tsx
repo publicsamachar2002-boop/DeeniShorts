@@ -1,4 +1,5 @@
-import { Plus, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Download, Plus, Trash2, Upload } from "lucide-react";
 import { resolveBackdrop } from "../data/luxuryBackdrops";
 import { getThemeById } from "../data/themes";
 import { VideoProject } from "../types";
@@ -9,6 +10,7 @@ interface ProjectsViewProps {
   onOpenProject: (project: VideoProject) => void;
   onDeleteProject: (id: string) => void;
   onCreateNew: () => void;
+  onImportProjects?: (imported: VideoProject[]) => void;
 }
 
 export function ProjectsView({
@@ -17,28 +19,122 @@ export function ProjectsView({
   onOpenProject,
   onDeleteProject,
   onCreateNew,
+  onImportProjects,
 }: ProjectsViewProps) {
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupStatus, setBackupStatus] = useState("");
+
+  const handleExportBackup = () => {
+    try {
+      const favoritesRaw = localStorage.getItem("noorreel_favorite_themes_v1");
+      const customThemesRaw = localStorage.getItem("noorreel_custom_themes_v1");
+      const payload = {
+        app: "NoorReel",
+        exportedAt: new Date().toISOString(),
+        projects,
+        favoriteThemeIds: favoritesRaw ? JSON.parse(favoritesRaw) : [],
+        customThemes: customThemesRaw ? JSON.parse(customThemesRaw) : [],
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `noorreel-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupStatus(`Backup saved (${projects.length} projects).`);
+    } catch {
+      setBackupStatus("Could not create backup file.");
+    }
+  };
+
+  const handleImportBackup = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "{}")) as {
+          projects?: VideoProject[];
+          favoriteThemeIds?: string[];
+        };
+        if (Array.isArray(parsed.favoriteThemeIds)) {
+          const prevFavs = JSON.parse(localStorage.getItem("noorreel_favorite_themes_v1") || "[]");
+          const mergedFavs = Array.from(
+            new Set([...(Array.isArray(prevFavs) ? prevFavs : []), ...parsed.favoriteThemeIds])
+          );
+          localStorage.setItem("noorreel_favorite_themes_v1", JSON.stringify(mergedFavs));
+        }
+        if (Array.isArray(parsed.projects) && parsed.projects.length > 0 && onImportProjects) {
+          onImportProjects(parsed.projects);
+          setBackupStatus(`Restored ${parsed.projects.length} projects from backup!`);
+        } else {
+          setBackupStatus("No valid projects found in that backup file.");
+        }
+      } catch {
+        setBackupStatus("Invalid backup JSON file.");
+      }
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <div className="h-full overflow-y-auto px-6 lg:px-10 py-8">
       <div className="max-w-[1280px] mx-auto">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#1E2623]">
           <div>
-            <p className="text-xs text-[#C8A252] mb-1.5">Saved locally in your browser</p>
+            <p className="text-xs text-[#C8A252] mb-1.5">
+              Saved on your device · Export JSON backup anytime
+            </p>
             <h1
               className="text-3xl font-semibold text-[#F4F1E8]"
               style={{ fontFamily: "var(--font-display)" }}
             >
               Your Short Video Projects
             </h1>
+            {backupStatus && (
+              <p className="mt-1.5 text-xs text-[#86F7C7]">{backupStatus}</p>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onCreateNew}
-            className="flex items-center gap-2 px-5 py-2.5 text-xs font-semibold studio-3d-btn-gold rounded-lg whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            New Short Video
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleImportBackup(f);
+                e.currentTarget.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold studio-3d-chip text-[#EAE8E1] rounded-lg hover:border-[#C8A252] whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#34D399]" />
+              Backup JSON
+            </button>
+            {onImportProjects && (
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold studio-3d-chip text-[#EAE8E1] rounded-lg hover:border-[#C8A252] whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5 text-[#FFC847]" />
+                Restore
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onCreateNew}
+              className="flex items-center gap-2 px-5 py-2.5 text-xs font-semibold studio-3d-btn-gold rounded-lg whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              New Short Video
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 py-8">

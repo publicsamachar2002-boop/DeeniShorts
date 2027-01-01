@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Loader2, X } from "lucide-react";
+import { Download, ImageDown, Loader2, X } from "lucide-react";
 import { resolveBackdrop } from "../data/luxuryBackdrops";
 import { getArabicFontPreset } from "../data/presets";
 import { ScheduledAudioSegment, audioEngine } from "../utils/audioEngine";
@@ -1063,22 +1063,66 @@ export function ExportModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[#1E2623]">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="px-4 py-2 text-xs font-medium text-[#A0AAA4] hover:text-[#EAE8E1] rounded-lg"
-          >
-            {exporting ? "Cancel" : "Close"}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-[#1E2623]">
           <button
             type="button"
             disabled={exporting}
-            onClick={() => void handleExport()}
-            className="px-5 py-2 text-xs font-semibold rounded-lg studio-3d-btn-gold disabled:opacity-50"
+            onClick={() => {
+              try {
+                const dims = getCanvasDimensions(exportFormat, quality);
+                const off = document.createElement("canvas");
+                off.width = dims.width;
+                off.height = dims.height;
+                const ctx = off.getContext("2d");
+                if (!ctx) return;
+                renderVideoFrame({
+                  ctx,
+                  width: dims.width,
+                  height: dims.height,
+                  theme,
+                  slide: timelineSlides[0] || null,
+                  slideProgress: 0.45,
+                  globalTime: 2.2,
+                  settings: { ...project.settings, aspectRatio: exportFormat },
+                  audioLevels: Array.from({ length: 32 }, (_, i) =>
+                    0.25 + 0.5 * Math.abs(Math.sin(i * 0.45 + 1.2))
+                  ),
+                });
+                const pngUrl = off.toDataURL("image/png");
+                const a = document.createElement("a");
+                a.href = pngUrl;
+                a.download = `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "noorreel"}-cover.png`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setGalleryStatus("Thumbnail Cover PNG saved!");
+              } catch {
+                setError("Could not generate thumbnail PNG.");
+              }
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold studio-3d-chip text-[#A7F3D0] border-[#34D399]/50 rounded-lg hover:border-[#34D399] disabled:opacity-50"
           >
-            {exporting ? "Recording..." : "Start Export"}
+            <ImageDown className="w-3.5 h-3.5" />
+            Save Cover PNG
           </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClose}
+              className="px-4 py-2 text-xs font-medium text-[#A0AAA4] hover:text-[#EAE8E1] rounded-lg"
+            >
+              {exporting ? "Cancel" : "Close"}
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExport()}
+              className="px-5 py-2 text-xs font-semibold rounded-lg studio-3d-btn-gold disabled:opacity-50"
+            >
+              {exporting ? "Recording..." : "Start Export"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

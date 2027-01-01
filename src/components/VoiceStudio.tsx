@@ -6,11 +6,13 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Scissors,
   Smartphone,
   Sparkles,
   Square,
   Upload,
   Volume2,
+  Wand2,
 } from "lucide-react";
 import {
   AI_VOICE_PRESETS,
@@ -19,6 +21,7 @@ import {
   VOICE_STYLES,
 } from "../data/presets";
 import { audioEngine } from "../utils/audioEngine";
+import { extractWaveformPeaks, trimAndCleanAudio } from "../utils/audioTrim";
 import { isNativeCapacitorApp } from "../utils/quranClient";
 import { AudioTrackAsset, VideoSlide } from "../types";
 
@@ -47,6 +50,16 @@ export function VoiceStudio({
   const [successMsg, setSuccessMsg] = useState("");
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [isTestingPreview, setIsTestingPreview] = useState(false);
+
+  // Audio Trim & Noise Cut state
+  const [waveform, setWaveform] = useState<number[]>([]);
+  const [audioDur, setAudioDur] = useState(0);
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimEnd, setTrimEnd] = useState(0);
+  const [noiseReduce, setNoiseReduce] = useState(true);
+  const [normalizeAudio, setNormalizeAudio] = useState(true);
+  const [processingTrim, setProcessingTrim] = useState(false);
+  const [trimOpen, setTrimOpen] = useState(false);
 
   // Live microphone recording state
   const [recState, setRecState] = useState<"idle" | "recording" | "paused">("idle");
@@ -86,6 +99,67 @@ export function VoiceStudio({
       cleanupRecordingResources();
     };
   }, []);
+
+  const activeAudioSrc = currentAudio?.url || generatedUrl || "";
+
+  useEffect(() => {
+    if (!activeAudioSrc || !trimOpen) return;
+    let cancelled = false;
+    extractWaveformPeaks(activeAudioSrc, 48)
+      .then((res) => {
+        if (cancelled) return;
+        setWaveform(res.peaks);
+        setAudioDur(res.duration);
+        setTrimStart(0);
+        setTrimEnd(Number(res.duration.toFixed(1)));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWaveform([]);
+          setAudioDur(currentAudio?.duration || 0);
+          setTrimStart(0);
+          setTrimEnd(currentAudio?.duration || 0);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAudioSrc, trimOpen, currentAudio?.duration]);
+
+  const handleApplyTrimAndClean = async () => {
+    if (!activeAudioSrc || audioDur <= 0) return;
+    setError("");
+    setSuccessMsg("");
+    setProcessingTrim(true);
+    try {
+      const safeStart = Math.max(0, Math.min(audioDur - 0.5, trimStart));
+      const safeEnd = Math.max(safeStart + 0.5, Math.min(audioDur, trimEnd || audioDur));
+      const result = await trimAndCleanAudio({
+        url: activeAudioSrc,
+        startSec: safeStart,
+        endSec: safeEnd,
+        noiseReduce,
+        normalize: normalizeAudio,
+      });
+      setGeneratedUrl(result.dataUrl);
+      onAttachAudio({
+        id: `clean-${Date.now()}`,
+        label: `${(currentAudio?.label || "Voice").replace(/\s*\(Cleaned\)$/i, "")} (Cleaned)`,
+        source: "upload",
+        url: result.dataUrl,
+        duration: result.duration,
+        mimeType: "audio/wav",
+      });
+      setTrimOpen(false);
+      setSuccessMsg(
+        `Audio trimmed & cleaned (${result.duration.toFixed(1)}s)${noiseReduce ? " · Noise reduced" : ""}!`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not trim audio.");
+    } finally {
+      setProcessingTrim(false);
+    }
+  };
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -729,6 +803,123 @@ export function VoiceStudio({
             src={currentAudio?.url || generatedUrl || undefined}
             className="w-full h-9"
           />
+
+          {/* Audio Trim & Noise Reduction Toggle */}
+          <div className="pt-1 border-t border-[#22302A] space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setTrimOpen((v) => !v)}
+              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold bg-[#16211D] border border-[#2C3F37] text-[#DFBF73] hover:border-[#FFC847] transition-colors"
+            >
+              <Scissors className="w-3.5 h-3.5" />
+              {trimOpen ? "Close Trim & Noise Cut" : "Trim Start/End & Noise Cut"}
+            </button>
+
+            {trimOpen && (
+              <div className="p-3 rounded-xl bg-[#090F0D] border border-[#25362F] space-y-3">
+                {waveform.length > 0 && (
+                  <div className="relative h-12 flex items-end gap-[2px] px-1 pt-2 pb-1 rounded-lg bg-[#050807] border border-[#1B2621] overflow-hidden">
+                    {waveform.map((pk, idx) => {
+                      const posSec = audioDur > 0 ? (idx / waveform.length) * audioDur : 0;
+                      const inRange = posSec >= trimStart && posSec <= (trimEnd || audioDur);
+                      return (
+                        <div
+                          key={idx}
+                          className="flex-1 rounded-t-sm transition-colors"
+                          style={{
+                            height: `${Math.max(10, Math.round(pk * 100))}%`,
+                            backgroundColor: inRange ? "#34D399" : "#28332E",
+                            opacity: inRange ? 0.95 : 0.45,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3 text-[11px]">
+                  <div>
+                    <div className="flex justify-between text-[#9BA6A0] mb-1">
+                      <span>Start</span>
+                      <span className="font-mono text-[#FFC847]">{trimStart.toFixed(1)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0.5, audioDur - 0.5)}
+                      step={0.1}
+                      value={Math.min(trimStart, Math.max(0, audioDur - 0.5))}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setTrimStart(v);
+                        if (v >= trimEnd - 0.5) setTrimEnd(Math.min(audioDur, v + 0.5));
+                      }}
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[#9BA6A0] mb-1">
+                      <span>End</span>
+                      <span className="font-mono text-[#FFC847]">
+                        {(trimEnd || audioDur).toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={Math.max(0.5, audioDur)}
+                      step={0.1}
+                      value={Math.min(audioDur || 0.5, Math.max(trimStart + 0.5, trimEnd || audioDur))}
+                      onChange={(e) => setTrimEnd(Number(e.target.value))}
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 text-[11px]">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#C6D1CB]">
+                    <input
+                      type="checkbox"
+                      checked={noiseReduce}
+                      onChange={(e) => setNoiseReduce(e.target.checked)}
+                      className="accent-[#34D399] w-3.5 h-3.5"
+                    />
+                    <Wand2 className="w-3 h-3 text-[#34D399]" />
+                    Noise Cut (Fan/Hiss)
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#C6D1CB]">
+                    <input
+                      type="checkbox"
+                      checked={normalizeAudio}
+                      onChange={(e) => setNormalizeAudio(e.target.checked)}
+                      className="accent-[#FFC847] w-3.5 h-3.5"
+                    />
+                    Clean Loudness
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={processingTrim || audioDur <= 0}
+                  onClick={() => void handleApplyTrimAndClean()}
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold studio-3d-btn-gold disabled:opacity-50"
+                >
+                  {processingTrim ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Cleaning Audio...
+                    </>
+                  ) : (
+                    <>
+                      <Scissors className="w-3.5 h-3.5" />
+                      Apply Trim &amp; Clean ({Math.max(0.5, (trimEnd || audioDur) - trimStart).toFixed(1)}s)
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+
           {mode === "record" && (
             <button
               type="button"

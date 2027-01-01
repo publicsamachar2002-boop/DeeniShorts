@@ -12,6 +12,7 @@ import {
   ThemeFontPair,
 } from "../types";
 import { buildDuaTasbeehThemes } from "./duaTasbeehThemes";
+import { buildNaturalFlowersThemes } from "./naturalFlowersThemes";
 import { buildQudratiNatureThemes } from "./qudratiNatureThemes";
 import { buildQudratiNatureWonders } from "./qudratiNatureWonders";
 import { buildRamadanThemes } from "./ramadanThemes";
@@ -225,6 +226,7 @@ const LIGHT_BACKDROPS: BackdropPhotoId[] = [
 ];
 
 const COLLECTION_BACKDROPS: Record<ThemeCollection, BackdropPhotoId[]> = {
+  "Flowers & Landscapes": ["none"],
   "Duas & Tasbeeh": [
     "manuscript_gold",
     "madinah_canopy",
@@ -343,6 +345,7 @@ const COLLECTION_BACKDROPS: Record<ThemeCollection, BackdropPhotoId[]> = {
 };
 
 const COLLECTION_LIGHT_EFFECTS: Record<ThemeCollection, LightEffectType[]> = {
+  "Flowers & Landscapes": ["godRays", "mirroredWater", "auroraVeil", "horizonDawn", "prismCaustics", "pulseHalo", "softVignette"],
   "Duas & Tasbeeh": ["godRays", "pulseHalo", "auroraVeil", "horizonDawn", "sideWindow", "mirroredWater", "lanternGlow", "softVignette"],
   "Ramadan Specials": ["ramadanGarland", "qadrBurst", "iftarEmbers", "crescentEclipse", "lanternGlow", "auroraVeil", "crescentBeam", "godRays"],
   "Mosque Architecture": ["sideWindow", "prismCaustics", "godRays", "pulseHalo", "lanternGlow", "mirroredWater"],
@@ -358,6 +361,7 @@ const COLLECTION_LIGHT_EFFECTS: Record<ThemeCollection, LightEffectType[]> = {
 };
 
 const COLLECTION_DEPTH_MOTIFS: Record<ThemeCollection, DepthMotifType[]> = {
+  "Flowers & Landscapes": ["none3D", "petalsSpiral3D", "crescentOrbit3D"],
   "Duas & Tasbeeh": ["prayerBeads3D", "octagram3D", "domeWire3D", "crescentOrbit3D", "archColonnade3D", "petalsSpiral3D", "astrolabe3D"],
   "Ramadan Specials": ["hilalStar3D", "fanousCluster3D", "prayerBeads3D", "archColonnade3D", "astrolabe3D", "domeWire3D", "crescentOrbit3D"],
   "Mosque Architecture": ["domeWire3D", "muqarnasTunnel3D", "octagram3D", "lanternSwing3D", "none3D"],
@@ -386,6 +390,7 @@ const ALL_AYAT_ANIMS: AyatAnimation[] = [
 ];
 
 export const THEME_COLLECTIONS: ThemeCollection[] = [
+  "Flowers & Landscapes",
   "Duas & Tasbeeh",
   "Ramadan Specials",
   "Mosque Architecture",
@@ -404,6 +409,12 @@ export const THEME_COLLECTIONS: ThemeCollection[] = [
 type PaletteTuple = [string, string, string, string, string, boolean];
 
 const COLLECTION_PALETTES: Record<ThemeCollection, PaletteTuple[]> = {
+  "Flowers & Landscapes": [
+    ["#051D26", "#0E485B", "#021017", "#7EE8F5", "#1D9CB0", false],
+    ["#240A14", "#52162D", "#12040A", "#FFA6BD", "#9E2B57", false],
+    ["#082118", "#164A37", "#04120D", "#9FF0C0", "#2A8F6B", false],
+    ["#0B1622", "#1E3852", "#060D14", "#B8D9F8", "#3B6B99", false],
+  ],
   "Duas & Tasbeeh": [
     ["#081E1A", "#133F36", "#04120F", "#F2CE79", "#2D7D69", false],
     ["#071C1E", "#0F3A40", "#031012", "#6EE7D2", "#1F828A", false],
@@ -573,6 +584,9 @@ const COLLECTION_ITEMS: Record<
   ThemeCollection,
   Array<{ name: string; arabicMotif: string; mood: string; backdrop?: BackdropPhotoId }>
 > = {
+  "Flowers & Landscapes": [
+    { name: "Crystal Waterfall", arabicMotif: "وَأَنزَلَ مَاءً", mood: "Refreshing", backdrop: "none" },
+  ],
   "Duas & Tasbeeh": [],
   "Ramadan Specials": [],
   "Mosque Architecture": [
@@ -858,6 +872,16 @@ const COLLECTION_ITEMS: Record<
 };
 
 const COLLECTION_PATTERNS: Record<ThemeCollection, PatternType[]> = {
+  "Flowers & Landscapes": [
+    "waterfallCascade",
+    "mountainPeaks",
+    "flowingRiver",
+    "bloomingFlowers",
+    "roseGarden",
+    "lotusPond",
+    "cherryBlossom",
+    "valleySunrise",
+  ],
   "Duas & Tasbeeh": ["mihrabGlow", "sacredMandala", "islamicArchDouble", "crescentHalo", "floralArabesque", "rosette"],
   "Ramadan Specials": ["crescentHalo", "lanterns", "mihrabGlow", "star12", "islamicArchDouble", "sacredMandala"],
   "Mosque Architecture": [
@@ -961,9 +985,18 @@ const ALL_PATTERNS: PatternType[] = [
   "crescentHalo",
   "geometricMosaic",
   "sacredMandala",
+  "waterfallCascade",
+  "mountainPeaks",
+  "flowingRiver",
+  "bloomingFlowers",
+  "roseGarden",
+  "lotusPond",
+  "cherryBlossom",
+  "valleySunrise",
 ];
 
 const COLLECTION_PARTICLES: Record<ThemeCollection, ParticleType[]> = {
+  "Flowers & Landscapes": ["petals", "rain", "fireflies", "bokeh", "moonDust", "goldSparks", "dust"],
   "Duas & Tasbeeh": ["goldSparks", "moonDust", "fireflies", "bokeh", "stars", "petals", "rain"],
   "Ramadan Specials": ["goldSparks", "moonDust", "lanterns", "fireflies", "stars", "bokeh"],
   "Mosque Architecture": ["dust", "lanterns", "fireflies", "bokeh", "none"],
@@ -1072,17 +1105,32 @@ function mulberry32(seed: number): () => number {
 }
 
 export const ISLAMIC_THEMES: IslamicTheme[] = (() => {
-  const ramadanThemes = buildRamadanThemes(1);
-  const natureThemes = buildQudratiNatureThemes(ramadanThemes.length + 1);
-  const natureWonders = buildQudratiNatureWonders(ramadanThemes.length + natureThemes.length + 1);
-  const duaThemes = buildDuaTasbeehThemes(
-    ramadanThemes.length + natureThemes.length + natureWonders.length + 1
+  const floralThemes = buildNaturalFlowersThemes(1);
+  const ramadanThemes = buildRamadanThemes(floralThemes.length + 1);
+  const natureThemes = buildQudratiNatureThemes(floralThemes.length + ramadanThemes.length + 1);
+  const natureWonders = buildQudratiNatureWonders(
+    floralThemes.length + ramadanThemes.length + natureThemes.length + 1
   );
-  const themes: IslamicTheme[] = [...duaThemes, ...ramadanThemes, ...natureThemes, ...natureWonders];
+  const duaThemes = buildDuaTasbeehThemes(
+    floralThemes.length + ramadanThemes.length + natureThemes.length + natureWonders.length + 1
+  );
+  const themes: IslamicTheme[] = [
+    ...floralThemes,
+    ...duaThemes,
+    ...ramadanThemes,
+    ...natureThemes,
+    ...natureWonders,
+  ];
   let index = themes.length + 1;
 
   for (const collection of THEME_COLLECTIONS) {
-    if (collection === "Ramadan Specials" || collection === "Duas & Tasbeeh") continue;
+    if (
+      collection === "Flowers & Landscapes" ||
+      collection === "Ramadan Specials" ||
+      collection === "Duas & Tasbeeh"
+    ) {
+      continue;
+    }
     const items = COLLECTION_ITEMS[collection];
     const palettes = COLLECTION_PALETTES[collection];
     const patterns = COLLECTION_PATTERNS[collection];

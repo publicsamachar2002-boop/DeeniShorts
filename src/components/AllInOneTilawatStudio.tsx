@@ -41,6 +41,12 @@ import {
   SurahSummary,
   VideoSlide,
 } from "../types";
+import {
+  QuranFontSizeControl,
+  getArabicReaderPx,
+  getTranslationReaderPx,
+  getUrduReaderPx,
+} from "./QuranFontSizeControl";
 
 interface AllInOneTilawatStudioProps {
   arabicFontFamily: string;
@@ -93,7 +99,13 @@ export function AllInOneTilawatStudio({
   const [recordedAsset, setRecordedAsset] = useState<AudioTrackAsset | null>(null);
   const [recordedDurations, setRecordedDurations] = useState<number[]>([]);
   const [uploadedAsset, setUploadedAsset] = useState<AudioTrackAsset | null>(null);
+  const [uploadedDurations, setUploadedDurations] = useState<number[]>([]);
+  const [autoSyncing, setAutoSyncing] = useState(false);
+  const [tapSyncActive, setTapSyncActive] = useState(false);
+  const [tapSyncIdx, setTapSyncIdx] = useState(0);
+  const [tapSyncMarks, setTapSyncMarks] = useState<number[]>([0]);
   const [testingFx, setTestingFx] = useState(false);
+  const uploadAudioElRef = useRef<HTMLAudioElement | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recStreamRef = useRef<MediaStream | null>(null);
@@ -496,7 +508,7 @@ export function AllInOneTilawatStudio({
           urduTranslation: includeUrdu ? a.urduTranslation : undefined,
           hindiTranslation: includeHindi ? a.hindiTranslation : undefined,
           reference: `${surahMeta?.englishName || `Surah ${selectedSurah}`} ${selectedSurah}:${a.numberInSurah}`,
-          duration: perSlide,
+          duration: uploadedDurations[idx] || perSlide,
         }));
         onCompleteBuild({
           title: `${baseTitle} — Own Audio`,
@@ -743,6 +755,13 @@ export function AllInOneTilawatStudio({
               Load Ayahs
             </button>
           </div>
+          <QuranFontSizeControl
+            compact
+            arabicSize={settings.arabicFontSize}
+            translationSize={settings.translationFontSize}
+            arabicFontFamily={arabicFontFamily}
+            onChange={(patch) => onUpdateSettings(patch)}
+          />
           {ayahs.length > 0 && (
             <div className="p-3.5 rounded-xl bg-[#0A1311] border border-[#34D399]/35 space-y-2">
               <div className="text-xs font-bold text-[#86F7C7]">
@@ -750,29 +769,41 @@ export function AllInOneTilawatStudio({
               </div>
               <div
                 dir="rtl"
-                style={{ fontFamily: arabicFontFamily }}
-                className="text-2xl leading-[1.85] text-white line-clamp-2"
+                style={{
+                  fontFamily: arabicFontFamily,
+                  fontSize: `${getArabicReaderPx(settings.arabicFontSize, true)}px`,
+                }}
+                className="font-bold leading-[1.85] text-white line-clamp-3"
               >
                 {ayahs[0]?.arabic}
               </div>
               {ayahs[0]?.translation && (
-                <div className="text-sm text-[#CBD5D0] line-clamp-2">
+                <div
+                  style={{ fontSize: `${getTranslationReaderPx(settings.translationFontSize, true)}px` }}
+                  className="text-[#CBD5D0] line-clamp-2"
+                >
                   {ayahs[0].translation}
                 </div>
               )}
               {includeUrdu && ayahs[0]?.urduTranslation && ayahs[0].urduTranslation !== ayahs[0].translation && (
                 <div
                   dir="rtl"
-                  style={{ fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif' }}
-                  className="text-base leading-[2.0] text-[#F5E7C1] line-clamp-2"
+                  style={{
+                    fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif',
+                    fontSize: `${getUrduReaderPx(settings.translationFontSize, true)}px`,
+                  }}
+                  className="leading-[1.9] text-[#F5E7C1] line-clamp-2"
                 >
                   {ayahs[0].urduTranslation}
                 </div>
               )}
               {includeHindi && ayahs[0]?.hindiTranslation && ayahs[0].hindiTranslation !== ayahs[0].translation && (
                 <div
-                  style={{ fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif' }}
-                  className="text-sm text-[#D8F0E4] line-clamp-2"
+                  style={{
+                    fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif',
+                    fontSize: `${getTranslationReaderPx(settings.translationFontSize, true)}px`,
+                  }}
+                  className="text-[#D8F0E4] line-clamp-2"
                 >
                   {ayahs[0].hindiTranslation}
                 </div>
@@ -971,11 +1002,157 @@ export function AllInOneTilawatStudio({
                 Apna Audio Choose Karein (MP3 / WAV / M4A)
               </button>
               {uploadedAsset && (
-                <div className="p-3 rounded-xl bg-[#0F2920] border border-[#2C785B] space-y-2">
-                  <div className="text-sm font-semibold text-[#86F7C7] truncate">
-                    {uploadedAsset.label}
+                <div className="p-3 rounded-xl bg-[#0F2920] border border-[#2C785B] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-[#86F7C7] truncate">
+                      {uploadedAsset.label}
+                    </div>
+                    {uploadedDurations.length === ayahs.length && ayahs.length > 0 && (
+                      <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-[#1A4B38] text-[#A7F3D0] shrink-0">
+                        Synced
+                      </span>
+                    )}
                   </div>
-                  <audio controls src={uploadedAsset.url} className="w-full h-10" />
+                  <audio
+                    ref={uploadAudioElRef}
+                    controls
+                    src={uploadedAsset.url}
+                    className="w-full h-10"
+                  />
+
+                  {ayahs.length > 0 && (
+                    <div className="space-y-2 pt-1 border-t border-[#1E4F3D]">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={autoSyncing}
+                          onClick={async () => {
+                            if (!uploadedAsset?.url) return;
+                            setError("");
+                            setStatusMsg("");
+                            setAutoSyncing(true);
+                            try {
+                              const res = await fetch("/api/quran/align-audio", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  audioBase64: uploadedAsset.url,
+                                  mimeType: uploadedAsset.mimeType || "audio/mpeg",
+                                  totalDuration: uploadedAsset.duration || 60,
+                                  ayahs: ayahs.map((a) => ({
+                                    numberInSurah: a.numberInSurah,
+                                    arabic: a.arabic,
+                                  })),
+                                }),
+                              });
+                              const data = (await res.json()) as {
+                                durations?: number[];
+                                error?: string;
+                              };
+                              if (!res.ok || data.error || !Array.isArray(data.durations)) {
+                                setError(data.error || "AI Auto-Sync fail hua. Tap-to-Sync try karein.");
+                                return;
+                              }
+                              setUploadedDurations(data.durations);
+                              setStatusMsg(
+                                `AI Auto-Sync complete! ${data.durations.length} Ayahs audio ke saath match ho gayin.`
+                              );
+                            } catch {
+                              setError("Network error in AI Auto-Sync. Tap-to-Sync use karein.");
+                            } finally {
+                              setAutoSyncing(false);
+                            }
+                          }}
+                          className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold studio-3d-btn-gold disabled:opacity-50"
+                        >
+                          {autoSyncing ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
+                          {autoSyncing ? "Syncing..." : "AI Auto-Sync"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = uploadAudioElRef.current;
+                            if (!tapSyncActive) {
+                              setTapSyncActive(true);
+                              setTapSyncIdx(0);
+                              setTapSyncMarks([0]);
+                              setStatusMsg("");
+                              if (el) {
+                                el.currentTime = 0;
+                                void el.play().catch(() => {});
+                              }
+                            } else {
+                              setTapSyncActive(false);
+                              if (el) el.pause();
+                            }
+                          }}
+                          className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border transition-all ${
+                            tapSyncActive
+                              ? "bg-[#3B1820] border-[#F43F5E] text-[#FDA4AF]"
+                              : "bg-[#15241E] border-[#34D399]/60 text-[#A7F3D0]"
+                          }`}
+                        >
+                          {tapSyncActive ? "Stop Tap-Sync" : "Tap to Sync"}
+                        </button>
+                      </div>
+
+                      {tapSyncActive && ayahs[tapSyncIdx] && (
+                        <div className="p-3 rounded-xl bg-[#071510] border border-[#FFC847]/60 space-y-2">
+                          <div className="flex items-center justify-between text-[11px] text-[#FFD97D]">
+                            <span>
+                              Ayah {tapSyncIdx + 1} / {ayahs.length} padhi ja rahi hai
+                            </span>
+                            <span className="font-mono">
+                              {(uploadAudioElRef.current?.currentTime || 0).toFixed(1)}s
+                            </span>
+                          </div>
+                          <p
+                            dir="rtl"
+                            className="text-base text-[#FFFDF6] leading-loose text-right line-clamp-2"
+                            style={{ fontFamily: arabicFontFamily }}
+                          >
+                            {ayahs[tapSyncIdx].arabic}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const el = uploadAudioElRef.current;
+                              const now = Math.max(0.2, el?.currentTime || 0);
+                              const total = uploadedAsset.duration || Math.max(now + 2, 10);
+                              if (tapSyncIdx < ayahs.length - 1) {
+                                setTapSyncMarks((prev) => [...prev, now]);
+                                setTapSyncIdx((prev) => prev + 1);
+                              } else {
+                                const allMarks = [...tapSyncMarks, total];
+                                const durs: number[] = [];
+                                for (let i = 0; i < ayahs.length; i++) {
+                                  const a = allMarks[i] ?? 0;
+                                  const b = allMarks[i + 1] ?? total;
+                                  durs.push(Number(Math.max(1.2, b - a).toFixed(1)));
+                                }
+                                setUploadedDurations(durs);
+                                setTapSyncActive(false);
+                                if (el) el.pause();
+                                setStatusMsg(
+                                  `Mashallah! Tap-to-Sync save ho gaya (${ayahs.length} Ayahs matched).`
+                                );
+                              }
+                            }}
+                            className="w-full py-3 rounded-xl text-sm font-extrabold studio-3d-btn-gold"
+                          >
+                            {tapSyncIdx < ayahs.length - 1
+                              ? `Next Ayah (${tapSyncIdx + 2}/${ayahs.length}) →`
+                              : "Finish & Save Exact Timing ✓"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

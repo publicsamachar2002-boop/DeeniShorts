@@ -102,6 +102,29 @@ export function preloadBackdrop(src: string): HTMLImageElement | null {
   return img;
 }
 
+const videoCache = new Map<string, HTMLVideoElement>();
+
+export function preloadBackdropVideo(src: string): HTMLVideoElement | null {
+  if (!src) return null;
+  const cached = videoCache.get(src);
+  if (cached) {
+    if (cached.paused) {
+      void cached.play().catch(() => {});
+    }
+    return cached;
+  }
+  const vid = document.createElement("video");
+  vid.src = src;
+  vid.muted = true;
+  vid.loop = true;
+  vid.playsInline = true;
+  vid.crossOrigin = "anonymous";
+  vid.preload = "auto";
+  void vid.play().catch(() => {});
+  videoCache.set(src, vid);
+  return vid;
+}
+
 function drawStarPolygon(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -555,6 +578,386 @@ function drawIslamicPattern(
       ctx.restore();
       break;
     }
+    case "waterfallCascade": {
+      const cliffY = h * 0.24;
+      const poolY = h * 0.84;
+      // Side cliff silhouettes
+      ctx.save();
+      ctx.globalAlpha = alpha * 1.15;
+      ctx.beginPath();
+      ctx.moveTo(0, cliffY);
+      ctx.lineTo(w * 0.3, cliffY);
+      ctx.lineTo(w * 0.34, poolY);
+      ctx.lineTo(0, poolY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(w, cliffY - h * 0.03);
+      ctx.lineTo(w * 0.7, cliffY + h * 0.02);
+      ctx.lineTo(w * 0.66, poolY);
+      ctx.lineTo(w, poolY);
+      ctx.closePath();
+      ctx.fill();
+      // Animated cascading water ribbons
+      ctx.lineWidth = Math.max(2, w * 0.008);
+      for (let i = 0; i < 11; i++) {
+        const fx = w * (0.35 + i * 0.029);
+        const shift = ((time * (68 + (i % 4) * 22) + i * 47) % (poolY - cliffY));
+        ctx.globalAlpha = alpha * (0.9 + (i % 3) * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(fx, cliffY);
+        ctx.lineTo(fx, poolY);
+        ctx.stroke();
+        // Bright falling streaks
+        ctx.globalAlpha = Math.min(0.85, alpha * 2.1);
+        ctx.beginPath();
+        ctx.moveTo(fx, cliffY + shift);
+        ctx.lineTo(fx, Math.min(poolY, cliffY + shift + h * 0.14));
+        ctx.stroke();
+      }
+      // Rising splash mist clouds
+      for (let m = 0; m < 6; m++) {
+        const mx = w * (0.3 + m * 0.08 + Math.sin(time * 0.7 + m) * 0.02);
+        const mr = Math.min(w, h) * (0.09 + (m % 2) * 0.04);
+        ctx.globalAlpha = alpha * 0.65;
+        ctx.beginPath();
+        ctx.arc(mx, poolY + Math.sin(time * 1.3 + m) * 6, mr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Horizontal shimmering pool ripples
+      ctx.lineWidth = Math.max(1.2, w * 0.003);
+      for (let r = 0; r < 6; r++) {
+        const ry = poolY + (h - poolY) * (r / 6) + 8;
+        ctx.globalAlpha = alpha * (1.2 - r * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.08, ry);
+        ctx.quadraticCurveTo(
+          w * 0.5,
+          ry + Math.sin(time * 1.8 + r) * 6,
+          w * 0.92,
+          ry
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    }
+    case "mountainPeaks": {
+      ctx.save();
+      // 3 layered misty mountain ridges with sunlit rims
+      const layers = [
+        { y: 0.48, amp: 0.2, peaks: 3, a: 0.48, shift: 0.2 },
+        { y: 0.62, amp: 0.16, peaks: 4, a: 0.78, shift: 1.4 },
+        { y: 0.76, amp: 0.12, peaks: 5, a: 1.15, shift: 2.8 },
+      ];
+      layers.forEach((ly, li) => {
+        ctx.globalAlpha = Math.min(0.65, alpha * ly.a);
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        const pts = ly.peaks * 2;
+        for (let i = 0; i <= pts; i++) {
+          const px = (w / pts) * i;
+          const isPeak = i % 2 === 1;
+          const ridgeVar = Math.sin(i * 1.9 + ly.shift) * h * 0.04;
+          const py = h * ly.y - (isPeak ? h * ly.amp + ridgeVar : -h * 0.03);
+          ctx.lineTo(px, py);
+        }
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = Math.min(0.85, alpha * (1.5 - li * 0.2));
+        ctx.lineWidth = Math.max(1.2, w * 0.0028);
+        ctx.stroke();
+      });
+      // Soft valley mist bands drifting gently
+      for (let b = 0; b < 3; b++) {
+        const my = h * (0.58 + b * 0.12);
+        const drift = Math.sin(time * 0.35 + b * 1.8) * w * 0.06;
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.beginPath();
+        ctx.ellipse(w * 0.5 + drift, my, w * 0.65, h * 0.045, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      break;
+    }
+    case "flowingRiver": {
+      ctx.save();
+      // Rolling hills backdrop
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.54);
+      ctx.quadraticCurveTo(w * 0.28, h * 0.38, w * 0.56, h * 0.5);
+      ctx.quadraticCurveTo(w * 0.82, h * 0.4, w, h * 0.52);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      // Winding S-curve river ribbon widening toward viewer
+      ctx.globalAlpha = Math.min(0.75, alpha * 1.45);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.46, h * 0.48);
+      ctx.bezierCurveTo(w * 0.25, h * 0.62, w * 0.72, h * 0.74, w * 0.2, h);
+      ctx.lineTo(w * 0.82, h);
+      ctx.bezierCurveTo(w * 0.92, h * 0.74, w * 0.45, h * 0.62, w * 0.54, h * 0.48);
+      ctx.closePath();
+      ctx.fill();
+      // Animated shimmering water glints
+      ctx.lineWidth = Math.max(1.5, w * 0.0036);
+      for (let r = 0; r < 10; r++) {
+        const t = (r / 10 + (time * 0.14) % 1) % 1;
+        const ry = h * (0.5 + t * 0.48);
+        const cx = w * (0.5 + Math.sin(t * Math.PI * 2) * 0.12);
+        const rw = w * (0.04 + t * 0.18);
+        ctx.globalAlpha = Math.min(0.9, alpha * 2.1 * Math.sin(t * Math.PI));
+        ctx.beginPath();
+        ctx.moveTo(cx - rw, ry);
+        ctx.quadraticCurveTo(cx, ry + Math.sin(time * 2 + r) * 4, cx + rw, ry);
+        ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    }
+    case "bloomingFlowers": {
+      ctx.save();
+      const spots = [
+        [0.14, 0.16, 0.11, 6],
+        [0.86, 0.18, 0.12, 8],
+        [0.12, 0.82, 0.13, 7],
+        [0.88, 0.8, 0.11, 6],
+        [0.26, 0.08, 0.07, 5],
+        [0.74, 0.9, 0.08, 6],
+        [0.06, 0.5, 0.08, 6],
+        [0.94, 0.48, 0.09, 5],
+      ];
+      spots.forEach(([sx, sy, sr, petals], idx) => {
+        const cx = w * sx;
+        const cy = h * sy + Math.sin(time * 0.8 + idx) * 4;
+        const r = Math.min(w, h) * sr;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(time * (idx % 2 === 0 ? 0.08 : -0.08) + idx);
+        for (let p = 0; p < petals; p++) {
+          ctx.rotate((Math.PI * 2) / petals);
+          ctx.globalAlpha = Math.min(0.62, alpha * 1.15);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(r * 0.36, -r * 0.32, r * 0.38, -r * 0.86, 0, -r);
+          ctx.bezierCurveTo(-r * 0.38, -r * 0.86, -r * 0.36, -r * 0.32, 0, 0);
+          ctx.fill();
+          ctx.globalAlpha = Math.min(0.9, alpha * 2.0);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = Math.min(0.95, alpha * 2.3);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+      ctx.restore();
+      break;
+    }
+    case "roseGarden": {
+      ctx.save();
+      // Sweeping organic vine arcs along top & bottom edges
+      ctx.lineWidth = Math.max(1.6, w * 0.0038);
+      ctx.globalAlpha = alpha * 1.35;
+      ctx.beginPath();
+      ctx.moveTo(-20, h * 0.14);
+      ctx.bezierCurveTo(w * 0.25, h * 0.02, w * 0.72, h * 0.24, w + 20, h * 0.08);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-20, h * 0.88);
+      ctx.bezierCurveTo(w * 0.32, h * 0.76, w * 0.68, h * 0.96, w + 20, h * 0.84);
+      ctx.stroke();
+      // Layered spiral rose blooms
+      const roses = [
+        [0.14, 0.12, 0.09],
+        [0.84, 0.11, 0.1],
+        [0.5, 0.13, 0.07],
+        [0.16, 0.85, 0.1],
+        [0.85, 0.86, 0.09],
+        [0.48, 0.88, 0.07],
+      ];
+      roses.forEach(([rx, ry, rr], idx) => {
+        const cx = w * rx;
+        const cy = h * ry + Math.sin(time * 0.6 + idx * 1.3) * 3;
+        const r = Math.min(w, h) * rr;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(time * 0.06 + idx);
+        for (let ring = 3; ring >= 1; ring--) {
+          const rad = r * (ring / 3);
+          const count = 5 + ring;
+          for (let p = 0; p < count; p++) {
+            const ang = (p * Math.PI * 2) / count + ring * 0.4;
+            ctx.globalAlpha = Math.min(0.75, alpha * (0.75 + (4 - ring) * 0.38));
+            ctx.beginPath();
+            ctx.arc(
+              Math.cos(ang) * rad * 0.45,
+              Math.sin(ang) * rad * 0.45,
+              rad * 0.46,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      });
+      ctx.restore();
+      break;
+    }
+    case "lotusPond": {
+      ctx.save();
+      const basePool = h * 0.78;
+      // Expanding pond water ripples
+      ctx.lineWidth = Math.max(1.2, w * 0.0028);
+      for (let i = 0; i < 4; i++) {
+        const phase = ((time * 0.25 + i * 0.25) % 1);
+        const rx = w * (0.1 + phase * 0.38);
+        const ry = rx * 0.24;
+        ctx.globalAlpha = alpha * (1.2 - phase * 1.1);
+        ctx.beginPath();
+        ctx.ellipse(w * 0.5, basePool, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Floating lily pads
+      const pads = [
+        [0.18, 0.84, 0.12],
+        [0.82, 0.82, 0.13],
+        [0.34, 0.74, 0.075],
+        [0.68, 0.75, 0.08],
+      ];
+      pads.forEach(([px, py, pr]) => {
+        const r = Math.min(w, h) * pr;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(w * px, h * py);
+        ctx.arc(w * px, h * py, r, 0.25, Math.PI * 2 - 0.15);
+        ctx.closePath();
+        ctx.fill();
+      });
+      // Radiant lotus flowers
+      const lotuses = [
+        [0.2, 0.82, 0.085],
+        [0.8, 0.8, 0.095],
+        [0.5, 0.14, 0.09],
+      ];
+      lotuses.forEach(([lx, ly, lr], idx) => {
+        const cx = w * lx;
+        const cy = h * ly + Math.sin(time * 0.9 + idx) * 3;
+        const r = Math.min(w, h) * lr;
+        ctx.save();
+        ctx.translate(cx, cy);
+        for (let p = -3; p <= 3; p++) {
+          ctx.save();
+          ctx.rotate(p * 0.28);
+          ctx.globalAlpha = Math.min(0.82, alpha * (1.6 - Math.abs(p) * 0.18));
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(r * 0.34, -r * 0.45, r * 0.25, -r * 0.9, 0, -r);
+          ctx.bezierCurveTo(-r * 0.25, -r * 0.9, -r * 0.34, -r * 0.45, 0, 0);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      });
+      ctx.restore();
+      break;
+    }
+    case "cherryBlossom": {
+      ctx.save();
+      ctx.lineWidth = Math.max(2.2, w * 0.0055);
+      // Graceful arching branch from top-left
+      ctx.globalAlpha = Math.min(0.85, alpha * 1.55);
+      ctx.beginPath();
+      ctx.moveTo(-10, h * 0.04);
+      ctx.bezierCurveTo(w * 0.22, h * 0.1, w * 0.34, h * 0.18, w * 0.56, h * 0.14);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(w + 10, h * 0.08);
+      ctx.bezierCurveTo(w * 0.78, h * 0.16, w * 0.68, h * 0.24, w * 0.48, h * 0.22);
+      ctx.stroke();
+      // Clusters of 5-petal sakura blossoms
+      const buds = [
+        [0.1, 0.07, 0.05],
+        [0.2, 0.11, 0.06],
+        [0.32, 0.16, 0.052],
+        [0.44, 0.15, 0.048],
+        [0.54, 0.14, 0.042],
+        [0.88, 0.11, 0.055],
+        [0.76, 0.17, 0.06],
+        [0.64, 0.22, 0.052],
+        [0.52, 0.22, 0.044],
+        [0.15, 0.85, 0.045],
+        [0.85, 0.86, 0.05],
+      ];
+      buds.forEach(([bx, by, br], idx) => {
+        const cx = w * bx + Math.sin(time * 0.7 + idx) * 3;
+        const cy = h * by + Math.cos(time * 0.5 + idx) * 2;
+        const r = Math.min(w, h) * br;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(time * 0.1 + idx * 0.8);
+        for (let p = 0; p < 5; p++) {
+          ctx.rotate((Math.PI * 2) / 5);
+          ctx.globalAlpha = Math.min(0.82, alpha * 1.75);
+          ctx.beginPath();
+          ctx.ellipse(0, -r * 0.55, r * 0.32, r * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = Math.min(0.95, alpha * 2.2);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+      ctx.restore();
+      break;
+    }
+    case "valleySunrise": {
+      ctx.save();
+      const sunX = w * 0.5;
+      const sunY = h * 0.34;
+      const sunR = Math.min(w, h) * 0.16;
+      // Glowing sunrise disc & concentric light rings
+      ctx.globalAlpha = Math.min(0.8, alpha * 1.6);
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR * (0.96 + Math.sin(time * 0.8) * 0.04), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.2, w * 0.0028);
+      for (let g = 1; g <= 3; g++) {
+        ctx.globalAlpha = alpha * (1.0 - g * 0.25);
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, sunR * (1.35 + g * 0.48), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Rolling green valley hills flanking central valley gap
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.54);
+      ctx.quadraticCurveTo(w * 0.26, h * 0.42, w * 0.5, h * 0.62);
+      ctx.quadraticCurveTo(w * 0.74, h * 0.42, w, h * 0.54);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      // Foreground terrace ridge
+      ctx.globalAlpha = alpha * 1.25;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.72);
+      ctx.quadraticCurveTo(w * 0.32, h * 0.66, w * 0.64, h * 0.78);
+      ctx.quadraticCurveTo(w * 0.86, h * 0.72, w, h * 0.76);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
     case "minimalFrame":
     default: {
       const pad = Math.min(w, h) * 0.08;
@@ -856,6 +1259,77 @@ function wrapTextLines(
   return allLines;
 }
 
+interface FooterLayout {
+  badgeScale: number;
+  isArabicBadge: boolean;
+  badgeCy: number;
+  badgeH: number;
+  badgeTopY: number;
+  vizBaseY: number;
+  vizMaxH: number;
+  vizTopY: number;
+  textSafeTop: number;
+  textSafeBottom: number;
+}
+
+function computeFooterLayout(
+  w: number,
+  h: number,
+  settings: ProjectSettings,
+  scale: number
+): FooterLayout {
+  const aspectCompact = h < w;
+  const badgeScale = aspectCompact ? scale * 0.88 : scale;
+  const rawLabel =
+    settings.creatorHandle.trim() || "۞ قَارِئ مُحَمَّد عِمْرَان رَحِيمِي ۞";
+  const isArabicBadge = /[\u0600-\u06FF]/.test(rawLabel);
+  const badgeH = Math.round((isArabicBadge ? 46 : 38) * badgeScale);
+  const badgeCy = aspectCompact ? h * 0.925 : h * 0.935;
+  const badgeTopY = badgeCy - badgeH / 2;
+
+  const anchorBottomY = settings.showHandle
+    ? badgeTopY - Math.round(6 * badgeScale)
+    : h * 0.94;
+
+  let vizMaxH = Math.min(h * 0.028, 34 * badgeScale);
+  let vizBaseY = anchorBottomY - vizMaxH / 2;
+  let vizTopY = anchorBottomY;
+
+  if (settings.visualizer === "bars") {
+    vizMaxH = Math.min(h * 0.028, 34 * badgeScale);
+    vizBaseY = anchorBottomY - vizMaxH / 2;
+    vizTopY = vizBaseY - vizMaxH / 2;
+  } else if (settings.visualizer === "line") {
+    vizMaxH = Math.min(h * 0.018, 22 * badgeScale);
+    vizBaseY = anchorBottomY - Math.round(10 * badgeScale);
+    vizTopY = vizBaseY - vizMaxH;
+  } else if (settings.visualizer === "ring") {
+    const maxRingOuter = Math.min(w, h) * 0.03 * 1.4;
+    vizMaxH = maxRingOuter * 2;
+    vizBaseY = anchorBottomY - maxRingOuter;
+    vizTopY = vizBaseY - maxRingOuter;
+  }
+
+  const textSafeTop = h * 0.07;
+  const textSafeBottom =
+    settings.visualizer !== "none" || settings.showHandle
+      ? vizTopY - Math.round(14 * scale)
+      : h * 0.92;
+
+  return {
+    badgeScale,
+    isArabicBadge,
+    badgeCy,
+    badgeH,
+    badgeTopY,
+    vizBaseY,
+    vizMaxH,
+    vizTopY,
+    textSafeTop,
+    textSafeBottom,
+  };
+}
+
 function drawVisualizer(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -863,7 +1337,8 @@ function drawVisualizer(
   theme: IslamicTheme,
   settings: ProjectSettings,
   levels: number[],
-  time: number
+  time: number,
+  footer: FooterLayout
 ) {
   if (settings.visualizer === "none") return;
   ctx.save();
@@ -873,20 +1348,20 @@ function drawVisualizer(
   const hasEnergy = levels.some((v) => v > 0.09);
 
   if (settings.visualizer === "bars") {
-    const barCount = 24;
-    const totalW = Math.min(w * 0.48, 340 * (w / 720));
-    const gap = totalW / (barCount * 2.1);
+    const barCount = 26;
+    const totalW = Math.min(w * 0.5, 360 * (w / 720));
+    const gap = totalW / (barCount * 2.15);
     const barW = Math.max(2, (totalW - gap * (barCount - 1)) / barCount);
-    const baseY = h * 0.81;
-    const maxH = h * 0.045;
+    const baseY = footer.vizBaseY;
+    const maxH = footer.vizMaxH;
     const startX = (w - totalW) / 2;
 
     for (let i = 0; i < barCount; i++) {
       const live = levels[i % levels.length] || 0;
       const idle = 0.16 + 0.18 * Math.abs(Math.sin(time * 2.2 + i * 0.42));
-      const amp = hasEnergy ? Math.max(0.12, live * 1.15) : idle;
-      const bh = Math.max(4, amp * maxH);
-      ctx.globalAlpha = 0.4 + amp * 0.55;
+      const amp = hasEnergy ? Math.max(0.12, Math.min(1, live * 1.15)) : idle;
+      const bh = Math.max(3, amp * maxH);
+      ctx.globalAlpha = 0.45 + amp * 0.52;
       const bx = startX + i * (barW + gap);
       const by = baseY - bh / 2;
       ctx.beginPath();
@@ -894,11 +1369,11 @@ function drawVisualizer(
       ctx.fill();
     }
   } else if (settings.visualizer === "line") {
-    const width = w * 0.52;
+    const width = w * 0.54;
     const startX = (w - width) / 2;
-    const baseY = h * 0.81;
+    const baseY = footer.vizBaseY;
     ctx.lineWidth = Math.max(1.5, w / 340);
-    ctx.globalAlpha = 0.72;
+    ctx.globalAlpha = 0.78;
     ctx.beginPath();
     const steps = 40;
     for (let i = 0; i <= steps; i++) {
@@ -907,8 +1382,8 @@ function drawVisualizer(
       const envelope = Math.sin(t * Math.PI);
       const live = levels[Math.floor(t * (levels.length - 1))] || 0;
       const wave = hasEnergy
-        ? Math.sin(t * 16 + time * 5) * live * h * 0.025
-        : Math.sin(t * 10 + time * 2.4) * h * 0.008;
+        ? Math.sin(t * 16 + time * 5) * live * footer.vizMaxH
+        : Math.sin(t * 10 + time * 2.4) * (footer.vizMaxH * 0.38);
       const y = baseY + wave * envelope;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
@@ -916,19 +1391,19 @@ function drawVisualizer(
     ctx.stroke();
   } else if (settings.visualizer === "ring") {
     const avg = hasEnergy
-      ? levels.reduce((a, b) => a + b, 0) / levels.length
+      ? Math.min(1, levels.reduce((a, b) => a + b, 0) / levels.length)
       : 0.16 + 0.08 * Math.sin(time * 2.0);
     const cx = w / 2;
-    const cy = h * 0.805;
-    const r = Math.min(w, h) * (0.026 + avg * 0.02);
-    ctx.globalAlpha = 0.55;
+    const cy = footer.vizBaseY;
+    const r = Math.min(w, h) * (0.016 + avg * 0.013);
+    ctx.globalAlpha = 0.58;
     ctx.lineWidth = Math.max(1.5, w / 380);
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.globalAlpha = 0.22;
+    ctx.globalAlpha = 0.25;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.45, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 1.4, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -1732,8 +2207,65 @@ export function renderVideoFrame({
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
+  // 1.5 Optional User-Uploaded Photo or Video Background (rendered inside video & export!)
+  if (settings.customBgUrl && (settings.customBgOpacity ?? 85) > 0) {
+    const bgAlpha = Math.max(0, Math.min(1, (settings.customBgOpacity ?? 85) / 100));
+    if (settings.customBgType === "video") {
+      const vid = preloadBackdropVideo(settings.customBgUrl);
+      if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+        ctx.save();
+        ctx.globalAlpha = bgAlpha;
+        const vidAspect = vid.videoWidth / vid.videoHeight;
+        const canvasAspect = w / h;
+        let dw = w;
+        let dh = h;
+        if (vidAspect > canvasAspect) {
+          dw = dh * vidAspect;
+        } else {
+          dh = dw / vidAspect;
+        }
+        ctx.drawImage(vid, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        ctx.restore();
+        const vScrim = ctx.createLinearGradient(0, 0, 0, h);
+        vScrim.addColorStop(0, theme.isLight ? "rgba(246,242,233,0.22)" : "rgba(4,7,6,0.28)");
+        vScrim.addColorStop(0.5, theme.isLight ? "rgba(246,242,233,0.44)" : "rgba(4,7,6,0.48)");
+        vScrim.addColorStop(1, theme.isLight ? "rgba(246,242,233,0.52)" : "rgba(4,7,6,0.62)");
+        ctx.fillStyle = vScrim;
+        ctx.fillRect(0, 0, w, h);
+      }
+    } else {
+      const customImg = preloadBackdrop(settings.customBgUrl);
+      if (customImg && customImg.complete && customImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.globalAlpha = bgAlpha;
+        const zoom = settings.kenBurns
+          ? 1.03 + 0.06 * (0.5 + 0.5 * Math.sin(globalTime * 0.25))
+          : 1.0;
+        const imgAspect = customImg.naturalWidth / customImg.naturalHeight;
+        const canvasAspect = w / h;
+        let dw = w * zoom;
+        let dh = h * zoom;
+        if (imgAspect > canvasAspect) {
+          dw = dh * imgAspect;
+        } else {
+          dh = dw / imgAspect;
+        }
+        const driftX = settings.kenBurns ? Math.sin(globalTime * 0.18) * 12 * scale : 0;
+        const driftY = settings.kenBurns ? Math.cos(globalTime * 0.14) * 8 * scale : 0;
+        ctx.drawImage(customImg, (w - dw) / 2 + driftX, (h - dh) / 2 + driftY, dw, dh);
+        ctx.restore();
+        const iScrim = ctx.createLinearGradient(0, 0, 0, h);
+        iScrim.addColorStop(0, theme.isLight ? "rgba(246,242,233,0.22)" : "rgba(4,7,6,0.26)");
+        iScrim.addColorStop(0.5, theme.isLight ? "rgba(246,242,233,0.44)" : "rgba(4,7,6,0.46)");
+        iScrim.addColorStop(1, theme.isLight ? "rgba(246,242,233,0.52)" : "rgba(4,7,6,0.62)");
+        ctx.fillStyle = iScrim;
+        ctx.fillRect(0, 0, w, h);
+      }
+    }
+  }
+
   // 2. Optional Photographic or 1,000 Luxury Graded Backdrop with slow Ken Burns drift
-  if (settings.backdropPhoto !== "none" && settings.backdropOpacity > 0) {
+  if (!settings.customBgUrl && settings.backdropPhoto !== "none" && settings.backdropOpacity > 0) {
     const asset = resolveBackdrop(settings.backdropPhoto);
     if (asset?.src) {
       const img = preloadBackdrop(asset.src);
@@ -1951,7 +2483,19 @@ export function renderVideoFrame({
   // 7. Ornamental Frame Border
   drawFrameBorder(ctx, w, h, theme);
 
-  // 8. Captivating Quran Ayat Animations & Text Captions
+  // Compute footer geometry first & draw audio tracker + creator nameplate BELOW/BEHIND text layer
+  // so no Ayah or Tarjuma letter can ever be hidden under the audio tracker
+  const footerLayout = computeFooterLayout(w, h, settings, scale);
+
+  drawVisualizer(ctx, w, h, theme, settings, audioLevels, globalTime, footerLayout);
+
+  if (settings.showHandle) {
+    const rawLabel =
+      settings.creatorHandle.trim() || "۞ قَارِئ مُحَمَّد عِمْرَان رَحِيمِي ۞";
+    drawOrnamentalSignatureBadge(ctx, w, h, theme, rawLabel, globalTime, scale, footerLayout);
+  }
+
+  // 8. Captivating Quran Ayat Animations & Text Captions (always drawn ABOVE footer layer)
   if (slide) {
     const anim = settings.ayatAnimation || "celestialReveal";
 
@@ -1996,12 +2540,20 @@ export function renderVideoFrame({
       floatY = (1 - enterEase) * 14 * scale;
     }
 
-    const contentWidth = w * 0.84;
+    const rawMainLen = slide.arabic.trim().length;
+    const rawSubLen =
+      slide.translation.trim().length +
+      (slide.urduTranslation?.trim().length || 0) +
+      (slide.hindiTranslation?.trim().length || 0);
+    const isLongContent = rawMainLen > 120 || rawMainLen + rawSubLen > 240;
+    const widthRatio = isLongContent ? 0.9 : 0.84;
+    const sidePad = (1 - widthRatio) / 2;
+    const contentWidth = w * widthRatio;
     const centerX =
       settings.textAlign === "left"
-        ? w * 0.08
+        ? w * sidePad
         : settings.textAlign === "right"
-        ? w * 0.92
+        ? w * (1 - sidePad)
         : w / 2;
 
     const arabicPreset = getArabicFontPreset(settings.arabicFont);
@@ -2021,17 +2573,17 @@ export function renderVideoFrame({
       : hasHindiScript
       ? 0.9
       : arabicPreset.sizeScale * 1.18;
-    const mainLineMult = isMainUrdu
+    const baseMainLineMult = isMainUrdu
       ? urduPreset.lineHeightMult
       : isMainLatin
       ? 1.34
       : hasHindiScript
       ? 1.44
       : Math.max(1.52, arabicPreset.lineHeightMult);
-    const arabicSize = Math.round(
+    const baseArabicSize = Math.round(
       settings.arabicFontSize * baseSizeFactor * scale * (w < h ? 1.02 : 0.92)
     );
-    const transSize = Math.round(settings.translationFontSize * scale * (w < h ? 1.06 : 0.96));
+    const baseTransSize = Math.round(settings.translationFontSize * scale * (w < h ? 1.06 : 0.96));
 
     const mainFontFamily = isMainUrdu
       ? urduPreset.family
@@ -2049,7 +2601,6 @@ export function renderVideoFrame({
       : isMainUrdu
       ? Math.max(700, Number(urduPreset.weight) || 700)
       : Math.max(700, Number(arabicPreset.weight) || 700);
-    const arabicFont = `${mainWeight} ${arabicSize}px ${mainFontFamily}`;
 
     const transText = slide.translation.trim();
     const transHasArabic = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(transText);
@@ -2064,20 +2615,6 @@ export function renderVideoFrame({
       : theme.fontPair === "editorial"
       ? `"Cormorant Garamond", Georgia, serif`
       : `"Plus Jakarta Sans", system-ui, sans-serif`;
-    const transFont = `700 ${transSize}px ${bodyFontFamily}`;
-    const refFont = `700 ${Math.round(20 * scale)}px "JetBrains Mono", monospace`;
-
-    let arabicLines: string[] = [];
-    if (settings.showArabic && mainText) {
-      ctx.font = arabicFont;
-      arabicLines = wrapTextLines(ctx, slide.arabic, contentWidth);
-    }
-
-    let transLines: string[] = [];
-    if (settings.showTranslation && transText) {
-      ctx.font = transFont;
-      transLines = wrapTextLines(ctx, slide.translation, contentWidth);
-    }
 
     const urduRaw = (slide.urduTranslation || "").trim();
     const hindiRaw = (slide.hindiTranslation || "").trim();
@@ -2088,56 +2625,116 @@ export function renderVideoFrame({
 
     const activeExtraCount = (showUrduLine ? 1 : 0) + (showHindiLine ? 1 : 0);
     const transScaleAdj = activeExtraCount >= 2 ? 0.94 : activeExtraCount === 1 ? 1.04 : 1.15;
-    const effTransSize = Math.round(transSize * transScaleAdj);
-    const effTransFont = `700 ${effTransSize}px ${bodyFontFamily}`;
-    if (transLines.length > 0) {
-      ctx.font = effTransFont;
-      transLines = wrapTextLines(ctx, slide.translation, contentWidth);
-    }
-
     const urduWeight = Math.max(700, Number(urduPreset.weight) || 700);
-    const urduSize = Math.round(
-      Math.max(22 * scale, transSize * urduPreset.sizeScale * (activeExtraCount >= 2 ? 1.08 : 1.2))
-    );
-    const urduFont = `${urduWeight} ${urduSize}px ${urduPreset.family}`;
+    const refFont = `700 ${Math.round((isLongContent ? 18 : 20) * scale)}px "JetBrains Mono", monospace`;
+
+    // Iteratively fit & re-wrap strictly inside safeZone above the audio tracker & creator name
+    const safeZoneH = Math.max(h * 0.35, footerLayout.textSafeBottom - footerLayout.textSafeTop);
+    const targetMaxH = Math.max(h * 0.32, safeZoneH - Math.round(38 * scale));
+    let fitFactor = 1;
+    let arabicSize = baseArabicSize;
+    let arabicFont = `${mainWeight} ${arabicSize}px ${mainFontFamily}`;
+    let effTransSize = Math.round(baseTransSize * transScaleAdj);
+    let effTransFont = `700 ${effTransSize}px ${bodyFontFamily}`;
+    let urduSize = Math.round(baseTransSize * urduPreset.sizeScale * (activeExtraCount >= 2 ? 1.08 : 1.2));
+    let urduFont = `${urduWeight} ${urduSize}px ${urduPreset.family}`;
+    let hindiSize = Math.round(baseTransSize * (activeExtraCount >= 2 ? 0.95 : 1.06));
+    let hindiFont = `700 ${hindiSize}px "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+    let arabicLines: string[] = [];
+    let transLines: string[] = [];
     let urduLines: string[] = [];
-    if (showUrduLine) {
-      ctx.font = urduFont;
-      urduLines = wrapTextLines(ctx, urduRaw, contentWidth);
-    }
-
-    const hindiSize = Math.round(
-      Math.max(20 * scale, transSize * (activeExtraCount >= 2 ? 0.95 : 1.06))
-    );
-    const hindiFont = `700 ${hindiSize}px "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
     let hindiLines: string[] = [];
-    if (showHindiLine) {
-      ctx.font = hindiFont;
-      hindiLines = wrapTextLines(ctx, hindiRaw, contentWidth);
+    let arabicLineH = 0;
+    let transLineH = 0;
+    let urduLineH = 0;
+    let hindiLineH = 0;
+    let blockGap = 0;
+    let urduGap = 0;
+    let hindiGap = 0;
+    let refGap = 0;
+    let totalH = 0;
+
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const compactMode = fitFactor < 0.95 || isLongContent;
+      arabicSize = Math.max(Math.round(18 * scale), Math.round(baseArabicSize * fitFactor));
+      arabicFont = `${mainWeight} ${arabicSize}px ${mainFontFamily}`;
+      effTransSize = Math.max(Math.round(13 * scale), Math.round(baseTransSize * transScaleAdj * fitFactor));
+      effTransFont = `700 ${effTransSize}px ${bodyFontFamily}`;
+      urduSize = Math.max(
+        Math.round(15 * scale),
+        Math.round(baseTransSize * urduPreset.sizeScale * (activeExtraCount >= 2 ? 1.08 : 1.2) * fitFactor)
+      );
+      urduFont = `${urduWeight} ${urduSize}px ${urduPreset.family}`;
+      hindiSize = Math.max(
+        Math.round(14 * scale),
+        Math.round(baseTransSize * (activeExtraCount >= 2 ? 0.95 : 1.06) * fitFactor)
+      );
+      hindiFont = `700 ${hindiSize}px "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif`;
+
+      arabicLines = [];
+      if (settings.showArabic && mainText) {
+        ctx.font = arabicFont;
+        arabicLines = wrapTextLines(ctx, slide.arabic, contentWidth);
+      }
+
+      transLines = [];
+      if (settings.showTranslation && transText) {
+        ctx.font = effTransFont;
+        transLines = wrapTextLines(ctx, slide.translation, contentWidth);
+      }
+
+      urduLines = [];
+      if (showUrduLine) {
+        ctx.font = urduFont;
+        urduLines = wrapTextLines(ctx, urduRaw, contentWidth);
+      }
+
+      hindiLines = [];
+      if (showHindiLine) {
+        ctx.font = hindiFont;
+        hindiLines = wrapTextLines(ctx, hindiRaw, contentWidth);
+      }
+
+      const mainLineMult = compactMode
+        ? Math.max(isMainUrdu ? 1.38 : 1.3, baseMainLineMult - 0.16)
+        : baseMainLineMult;
+      arabicLineH = arabicSize * mainLineMult;
+      transLineH = effTransSize * (transHasUrdu ? (compactMode ? 1.48 : 1.78) : compactMode ? 1.22 : 1.38);
+      urduLineH = urduSize * (compactMode ? 1.34 : Math.max(1.52, urduPreset.lineHeightMult));
+      hindiLineH = hindiSize * (compactMode ? 1.26 : 1.44);
+
+      const hasAnySub = transLines.length > 0 || urduLines.length > 0 || hindiLines.length > 0;
+      blockGap = arabicLines.length && hasAnySub ? (compactMode ? 16 : activeExtraCount >= 2 ? 24 : 28) * scale : 0;
+      urduGap = urduLines.length && transLines.length ? (compactMode ? 22 : 26) * scale : 0;
+      hindiGap = hindiLines.length && (transLines.length || urduLines.length) ? (compactMode ? 18 : 22) * scale : 0;
+      refGap = settings.showReference && slide.reference ? (compactMode ? 20 : 30) * scale : 0;
+
+      totalH =
+        arabicLines.length * arabicLineH +
+        blockGap +
+        transLines.length * transLineH +
+        urduGap +
+        urduLines.length * urduLineH +
+        hindiGap +
+        hindiLines.length * hindiLineH +
+        refGap;
+
+      if (totalH <= targetMaxH || fitFactor <= 0.42) break;
+      fitFactor = Math.max(0.42, Number((fitFactor - 0.06).toFixed(2)));
     }
 
-    const arabicLineH = arabicSize * mainLineMult;
-    const transLineH = effTransSize * (transHasUrdu ? 1.78 : 1.38);
-    const urduLineH = urduSize * Math.max(1.52, urduPreset.lineHeightMult);
-    const hindiLineH = hindiSize * 1.44;
-    const hasAnySub = transLines.length > 0 || urduLines.length > 0 || hindiLines.length > 0;
-    const blockGap = arabicLines.length && hasAnySub ? (activeExtraCount >= 2 ? 22 : 28) * scale : 0;
-    const urduGap = urduLines.length && transLines.length ? 14 * scale : 0;
-    const hindiGap =
-      hindiLines.length && (transLines.length || urduLines.length) ? 14 * scale : 0;
-    const refGap = settings.showReference && slide.reference ? 30 * scale : 0;
-    const totalH =
-      arabicLines.length * arabicLineH +
-      blockGap +
-      transLines.length * transLineH +
-      urduGap +
-      urduLines.length * urduLineH +
-      hindiGap +
-      hindiLines.length * hindiLineH +
-      refGap;
-
-    const blockFit = Math.min(1, (h * 0.64) / Math.max(1, totalH));
-    const anchorY = h * 0.45 + settings.textVerticalOffset * scale;
+    const blockFit = Math.min(1, targetMaxH / Math.max(1, totalH));
+    const halfRenderedH = (totalH * blockFit) / 2;
+    const safeMidY = (footerLayout.textSafeTop + footerLayout.textSafeBottom) / 2;
+    const desiredAnchorY =
+      (isLongContent ? safeMidY : Math.min(h * 0.44, safeMidY)) +
+      settings.textVerticalOffset * scale;
+    const minAnchorY = footerLayout.textSafeTop + Math.round(28 * scale) + halfRenderedH;
+    const maxAnchorY = footerLayout.textSafeBottom - halfRenderedH;
+    const anchorY =
+      minAnchorY <= maxAnchorY
+        ? Math.max(minAnchorY, Math.min(maxAnchorY, desiredAnchorY))
+        : safeMidY;
 
     // Behind-Ayah luminous halo effect for celestial / Ramadan signature animations
     if (
@@ -2650,14 +3247,27 @@ export function renderVideoFrame({
     ctx.restore();
   }
 
-  // 9. Audio-reactive subtle visualizer
-  drawVisualizer(ctx, w, h, theme, settings, audioLevels, globalTime);
-
-  // 10. Luxury ornamental Arabic creator / Qari signature nameplate
-  if (settings.showHandle) {
-    const rawLabel =
-      settings.creatorHandle.trim() || "۞ قَارِئ مُحَمَّد عِمْرَان رَحِيمِي ۞";
-    drawOrnamentalSignatureBadge(ctx, w, h, theme, rawLabel, globalTime, scale);
+  // 9. Optional Channel Logo Watermark (PNG/JPG/WebP)
+  if (settings.logoDataUrl) {
+    const logoImg = preloadBackdrop(settings.logoDataUrl);
+    if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+      const targetSize = Math.round((settings.logoSize ?? 78) * scale);
+      const ratio = logoImg.naturalWidth / Math.max(1, logoImg.naturalHeight);
+      const lw = ratio >= 1 ? targetSize : Math.round(targetSize * ratio);
+      const lh = ratio >= 1 ? Math.round(targetSize / ratio) : targetSize;
+      const pad = Math.round(28 * scale);
+      const pos = settings.logoPosition || "top-right";
+      const lx = pos.endsWith("right") ? w - pad - lw : pad;
+      const ly = pos.startsWith("bottom")
+        ? Math.max(pad, footerLayout.badgeTopY - lh - Math.round(18 * scale))
+        : pad;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.1, Math.min(1, (settings.logoOpacity ?? 90) / 100));
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = Math.round(10 * scale);
+      ctx.drawImage(logoImg, lx, ly, lw, lh);
+      ctx.restore();
+    }
   }
 }
 
@@ -2701,12 +3311,12 @@ function drawOrnamentalSignatureBadge(
   theme: IslamicTheme,
   rawLabel: string,
   time: number,
-  scale: number
+  scale: number,
+  footer: FooterLayout
 ) {
   const isArabic = /[\u0600-\u06FF]/.test(rawLabel);
   const cleanText = rawLabel.replace(/۞/g, "").trim() || rawLabel.trim();
-  const aspectCompact = h < w; // 16:9 landscape
-  const badgeScale = aspectCompact ? scale * 0.88 : scale;
+  const badgeScale = footer.badgeScale;
 
   ctx.save();
   const fontSize = Math.round((isArabic ? 24 : 18) * badgeScale);
@@ -2725,9 +3335,9 @@ function drawOrnamentalSignatureBadge(
   const sidePad = Math.round(24 * badgeScale);
   const innerContentW = textWidth + starR * 4 + starGap * 2;
   const badgeW = Math.min(maxBadgeW, innerContentW + sidePad * 2);
-  const badgeH = Math.round((isArabic ? 48 : 38) * badgeScale);
+  const badgeH = footer.badgeH;
   const cx = w / 2;
-  const cy = aspectCompact ? h * 0.905 : h * 0.908;
+  const cy = footer.badgeCy;
   const bx = cx - badgeW / 2;
   const by = cy - badgeH / 2;
   const rad = badgeH / 2;

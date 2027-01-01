@@ -1,4 +1,5 @@
 export type ThemeCollection =
+  | "Flowers & Landscapes"
   | "Duas & Tasbeeh"
   | "Ramadan Specials"
   | "Mosque Architecture"
@@ -32,7 +33,15 @@ export type PatternType =
   | "floralArabesque"
   | "crescentHalo"
   | "geometricMosaic"
-  | "sacredMandala";
+  | "sacredMandala"
+  | "waterfallCascade"
+  | "mountainPeaks"
+  | "flowingRiver"
+  | "bloomingFlowers"
+  | "roseGarden"
+  | "lotusPond"
+  | "cherryBlossom"
+  | "valleySunrise";
 
 export type ParticleType =
   | "stars"
@@ -183,6 +192,7 @@ export interface IslamicTheme {
   ramadanCategory?: string;
   natureCategory?: string;
   duaCategory?: string;
+  floralCategory?: string;
   customSeed?: number;
   isGenerated?: boolean;
 }
@@ -261,8 +271,8 @@ export interface ProjectSettings {
   showUrduTranslation?: boolean;
   showHindiTranslation?: boolean;
   showReference: boolean;
-  arabicFontSize: number; // 28..84 base px on 720w reference
-  translationFontSize: number; // 18..48 base px
+  arabicFontSize: number; // 32..110 base px on 720w reference
+  translationFontSize: number; // 18..56 base px
   textAlign: "center" | "right" | "left";
   textVerticalOffset: number; // -150..150
   patternOpacityOverride: number; // 0..100 (% multiplier or direct)
@@ -280,6 +290,16 @@ export interface ProjectSettings {
   echoAmount?: number; // 0..100
   echoDelay?: number; // 0..100
   voiceChangerId?: string;
+  // Custom uploaded photo / video background inside the exported video canvas
+  customBgUrl?: string;
+  customBgType?: "image" | "video";
+  customBgName?: string;
+  customBgOpacity?: number; // 0..100
+  // Custom channel logo watermark (PNG/JPG/WebP)
+  logoDataUrl?: string;
+  logoPosition?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  logoSize?: number; // 36..180 base px on 720w reference
+  logoOpacity?: number; // 10..100
 }
 
 export interface AudioTrackAsset {

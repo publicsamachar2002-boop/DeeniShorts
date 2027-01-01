@@ -422,6 +422,122 @@ async function createServer() {
     }
   });
 
+  // 5b. AI Audio-to-Quran Ayah Auto-Sync (multimodal audio timestamps via Gemini Helium)
+  app.post(
+    "/api/quran/align-audio",
+    express.json({ limit: "25mb" }),
+    async (req, res) => {
+      try {
+        if (!process.env.GEMINI_API_KEY) {
+          res.status(500).json({
+            error: "AI Auto-Sync requires GEMINI_API_KEY in Settings > Secrets.",
+          });
+          return;
+        }
+
+        const audioBase64 = String(req.body?.audioBase64 || "").trim();
+        const mimeType = String(req.body?.mimeType || "audio/mp3").trim().toLowerCase();
+        const totalDuration = Math.max(1, Number(req.body?.totalDuration || 60));
+        const ayahs = Array.isArray(req.body?.ayahs)
+          ? (req.body.ayahs as Array<{ numberInSurah?: number; arabic?: string; translation?: string }>)
+          : [];
+
+        if (!audioBase64 || ayahs.length === 0) {
+          res.status(400).json({ error: "Please provide audio data and at least one Ayah." });
+          return;
+        }
+
+        const cleanBase64 = audioBase64.includes(",")
+          ? audioBase64.slice(audioBase64.indexOf(",") + 1)
+          : audioBase64;
+        const allowedMime = /^audio\/[a-z0-9.+-]+$/i.test(mimeType) ? mimeType : "audio/mpeg";
+        const ayahListText = ayahs
+          .slice(0, 60)
+          .map((a, idx) => `${idx + 1}. [Ayah ${a.numberInSurah ?? idx + 1}] ${String(a.arabic || "").slice(0, 260)}`)
+          .join("\n");
+
+        const interaction = await ai.interactions.create({
+          model: "gemini-helium",
+          system_instruction:
+            "You are an expert Quranic recitation audio aligner. Listen carefully to the uploaded Arabic Quran recitation audio (which may include Ta'awwudh/Bismillah at the start or brief pauses between ayahs) and estimate the exact startSec and endSec timestamps for each listed Ayah in sequential order. Timestamps must be strictly non-overlapping, increasing, inside 0..totalDuration, and cover the full audio cleanly. Return strictly valid JSON matching the schema.",
+          input: [
+            {
+              type: "audio",
+              mime_type: allowedMime,
+              data: cleanBase64,
+            },
+            {
+              type: "text",
+              text: `Total audio duration: ${totalDuration.toFixed(2)} seconds.\nFind the start and end time (in seconds) where each of these ${ayahs.length} Ayahs is recited:\n${ayahListText}`,
+            },
+          ],
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: {
+              type: "object",
+              properties: {
+                segments: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      index: { type: "integer" },
+                      startSec: { type: "number" },
+                      endSec: { type: "number" },
+                    },
+                    required: ["index", "startSec", "endSec"],
+                  },
+                },
+                note: { type: "string" },
+              },
+              required: ["segments"],
+            },
+          },
+          generation_config: { thinking_level: "low" },
+          store: false,
+        });
+
+        const rawJson = interaction.output_text?.trim();
+        if (!rawJson) {
+          res.status(502).json({ error: "AI could not extract timestamps from this audio." });
+          return;
+        }
+        const parsed = JSON.parse(rawJson) as {
+          segments?: Array<{ index: number; startSec: number; endSec: number }>;
+          note?: string;
+        };
+
+        const rawSegs = Array.isArray(parsed.segments) ? parsed.segments : [];
+        const durations: number[] = [];
+        let prevEnd = 0;
+        for (let i = 0; i < ayahs.length; i++) {
+          const seg = rawSegs.find((s) => s.index === i + 1) || rawSegs[i];
+          const s = seg ? Math.max(prevEnd, Math.min(totalDuration - 0.5, Number(seg.startSec) || prevEnd)) : prevEnd;
+          const e = seg
+            ? Math.max(s + 1, Math.min(totalDuration, Number(seg.endSec) || s + totalDuration / ayahs.length))
+            : Math.min(totalDuration, prevEnd + totalDuration / ayahs.length);
+          const nextStart =
+            i < ayahs.length - 1
+              ? Number((rawSegs.find((x) => x.index === i + 2) || rawSegs[i + 1])?.startSec || e)
+              : totalDuration;
+          const span = Math.max(1.2, (i === ayahs.length - 1 ? totalDuration : Math.max(e, nextStart)) - prevEnd);
+          durations.push(Number(span.toFixed(1)));
+          prevEnd = prevEnd + span;
+        }
+
+        res.json({
+          durations,
+          segments: rawSegs,
+          note: parsed.note || "Synced with AI audio analysis.",
+        });
+      } catch (err) {
+        const { status, message } = getErrorStatusAndMessage(err);
+        res.status(status).json({ error: message });
+      }
+    }
+  );
+
   // 6. Finalize exported video into universal H.264/AAC MP4 with exact duration & +faststart
   // Fixes 0:00 / broken seeking / erratic timing in Android Gallery, iOS Photos, WhatsApp, and Reels.
   app.post("/api/video/finalize", async (req, res) => {

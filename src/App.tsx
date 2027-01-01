@@ -11,6 +11,7 @@ import {
   Feather,
   FolderOpen,
   Hand,
+  ImagePlus,
   Layers,
   LayoutGrid,
   Menu,
@@ -21,6 +22,7 @@ import {
   Pause,
   Play,
   Plus,
+  Redo2,
   RefreshCw,
   RotateCcw,
   Share2,
@@ -31,6 +33,8 @@ import {
   Square,
   Sun,
   Trash2,
+  Undo2,
+  Upload,
   User,
   Volume2,
   VolumeX,
@@ -377,6 +381,21 @@ export default function App() {
           p.masterAudio && p.masterAudio.url.startsWith("data:") && p.masterAudio.url.length > 400_000
             ? null
             : p.masterAudio,
+        settings: {
+          ...p.settings,
+          customBgUrl:
+            p.settings.customBgUrl &&
+            (p.settings.customBgUrl.startsWith("blob:") ||
+              (p.settings.customBgUrl.startsWith("data:") && p.settings.customBgUrl.length > 400_000))
+              ? undefined
+              : p.settings.customBgUrl,
+          logoDataUrl:
+            p.settings.logoDataUrl &&
+            p.settings.logoDataUrl.startsWith("data:") &&
+            p.settings.logoDataUrl.length > 350_000
+              ? undefined
+              : p.settings.logoDataUrl,
+        },
       }));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(safeProjects));
     } catch {
@@ -437,16 +456,89 @@ export default function App() {
     };
   }, []);
 
+  const undoStackRef = useRef<VideoProject[]>([]);
+  const redoStackRef = useRef<VideoProject[]>([]);
+  const [undoCount, setUndoCount] = useState(0);
+  const [redoCount, setRedoCount] = useState(0);
+  const lastPushAtRef = useRef(0);
+  const customBgInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+
   const updateActiveProject = useCallback(
     (updater: (prev: VideoProject) => VideoProject) => {
       setProjects((prev) =>
-        prev.map((p) =>
-          p.id === activeProject.id ? { ...updater(p), updatedAt: Date.now() } : p
-        )
+        prev.map((p) => {
+          if (p.id !== activeProject.id) return p;
+          const now = Date.now();
+          if (now - lastPushAtRef.current > 350) {
+            undoStackRef.current = [...undoStackRef.current.slice(-24), p];
+            redoStackRef.current = [];
+            lastPushAtRef.current = now;
+            setUndoCount(undoStackRef.current.length);
+            setRedoCount(0);
+          }
+          return { ...updater(p), updatedAt: now };
+        })
       );
     },
     [activeProject.id]
   );
+
+  const handleUndo = useCallback(() => {
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const prevSnapshot = stack[stack.length - 1];
+    undoStackRef.current = stack.slice(0, -1);
+    setProjects((prev) => {
+      const current = prev.find((p) => p.id === activeProject.id);
+      if (current) {
+        redoStackRef.current = [...redoStackRef.current.slice(-24), current];
+      }
+      return prev.map((p) => (p.id === prevSnapshot.id ? prevSnapshot : p));
+    });
+    setUndoCount(undoStackRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+  }, [activeProject.id]);
+
+  const handleRedo = useCallback(() => {
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+    const nextSnapshot = stack[stack.length - 1];
+    redoStackRef.current = stack.slice(0, -1);
+    setProjects((prev) => {
+      const current = prev.find((p) => p.id === activeProject.id);
+      if (current) {
+        undoStackRef.current = [...undoStackRef.current.slice(-24), current];
+      }
+      return prev.map((p) => (p.id === nextSnapshot.id ? nextSnapshot : p));
+    });
+    setUndoCount(undoStackRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+  }, [activeProject.id]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleUndo, handleRedo]);
 
   const updateSettings = useCallback(
     (patch: Partial<ProjectSettings>) => {
@@ -1047,6 +1139,9 @@ export default function App() {
                 ) : (
                   <QuranStudio
                     arabicFontFamily={getArabicFontPreset(activeProject.settings.arabicFont).family}
+                    arabicFontSize={activeProject.settings.arabicFontSize}
+                    translationFontSize={activeProject.settings.translationFontSize}
+                    onUpdateFontSizes={updateSettings}
                     onApplyToVideo={handleQuranImport}
                   />
                 )}
@@ -1091,6 +1186,13 @@ export default function App() {
               }}
               onDeleteProject={handleDeleteProject}
               onCreateNew={handleCreateProject}
+              onImportProjects={(imported) => {
+                setProjects((prev) => {
+                  const existingIds = new Set(prev.map((p) => p.id));
+                  const fresh = imported.filter((p) => p?.id && !existingIds.has(p.id));
+                  return [...fresh, ...prev];
+                });
+              }}
             />
           </Suspense>
         )}
@@ -1322,6 +1424,9 @@ export default function App() {
                       <QuranStudio
                         compact
                         arabicFontFamily={getArabicFontPreset(activeProject.settings.arabicFont).family}
+                        arabicFontSize={activeProject.settings.arabicFontSize}
+                        translationFontSize={activeProject.settings.translationFontSize}
+                        onUpdateFontSizes={updateSettings}
                         onApplyToVideo={handleQuranImport}
                       />
                     </Suspense>
@@ -1639,6 +1744,96 @@ export default function App() {
 
                 {studioTab === "style" && (
                   <div className="space-y-4">
+                    {/* Custom Background Photo or Video Upload (baked into video & MP4!) */}
+                    <div className="p-3 rounded-xl border border-[#34D399]/40 bg-[#0D1A15] space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#A7F3D0]">
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          Apni Photo / Video Background
+                        </label>
+                        {activeProject.settings.customBgUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSettings({
+                                customBgUrl: undefined,
+                                customBgType: undefined,
+                                customBgName: undefined,
+                              })
+                            }
+                            className="text-[10px] font-semibold text-[#FDA4AF] hover:underline"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        ref={customBgInputRef}
+                        type="file"
+                        accept="image/*,video/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const isVid = file.type.startsWith("video/");
+                          if (isVid) {
+                            const url = URL.createObjectURL(file);
+                            updateSettings({
+                              customBgUrl: url,
+                              customBgType: "video",
+                              customBgName: file.name,
+                              customBgOpacity: activeProject.settings.customBgOpacity ?? 85,
+                            });
+                          } else {
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              const dataUrl = String(reader.result || "");
+                              if (!dataUrl) return;
+                              preloadBackdrop(dataUrl);
+                              updateSettings({
+                                customBgUrl: dataUrl,
+                                customBgType: "image",
+                                customBgName: file.name,
+                                customBgOpacity: activeProject.settings.customBgOpacity ?? 85,
+                              });
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                          e.currentTarget.value = "";
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => customBgInputRef.current?.click()}
+                        className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-[11px] font-bold studio-3d-btn-gold"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {activeProject.settings.customBgUrl
+                          ? `Change (${activeProject.settings.customBgName || activeProject.settings.customBgType})`
+                          : "Gallery se Photo / Video Lagaein"}
+                      </button>
+                      {activeProject.settings.customBgUrl && (
+                        <div>
+                          <div className="flex justify-between text-[10px] mb-1">
+                            <span className="text-[#9BA49E]">Background Visibility</span>
+                            <span className="font-mono text-[#FFC847]">
+                              {activeProject.settings.customBgOpacity ?? 85}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={10}
+                            max={100}
+                            value={activeProject.settings.customBgOpacity ?? 85}
+                            onChange={(e) =>
+                              updateSettings({ customBgOpacity: Number(e.target.value) })
+                            }
+                            className="w-full studio-slider"
+                          />
+                        </div>
+                      )}
+                    </div>
+
                     {/* Unique Luxury Backdrops (1,000+ Graded + 32 Studio Base Scenes) */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
@@ -2080,8 +2275,9 @@ export default function App() {
                         </div>
                         <input
                           type="range"
-                          min={28}
-                          max={76}
+                          min={32}
+                          max={110}
+                          step={2}
                           value={activeProject.settings.arabicFontSize}
                           onChange={(e) =>
                             updateSettings({ arabicFontSize: Number(e.target.value) })
@@ -2100,7 +2296,8 @@ export default function App() {
                         <input
                           type="range"
                           min={18}
-                          max={40}
+                          max={56}
+                          step={1}
                           value={activeProject.settings.translationFontSize}
                           onChange={(e) =>
                             updateSettings({ translationFontSize: Number(e.target.value) })
@@ -2186,6 +2383,123 @@ export default function App() {
                           placeholder={DEFAULT_QARI_SIGNATURE}
                           className="w-full px-3 py-1.5 text-sm bg-[#0B0F0E] border border-[#242E2A] rounded-lg text-[#F4D078]"
                         />
+                      )}
+                    </div>
+
+                    {/* Channel Logo Watermark Upload (PNG / JPG / WebP) */}
+                    <div className="p-3 rounded-xl border border-[#FFC847]/35 bg-[#121610] space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-[#FFD97D]">
+                          Channel Logo Watermark (PNG)
+                        </span>
+                        {activeProject.settings.logoDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() => updateSettings({ logoDataUrl: undefined })}
+                            className="text-[10px] font-semibold text-[#FDA4AF] hover:underline"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const dataUrl = String(reader.result || "");
+                            if (!dataUrl) return;
+                            preloadBackdrop(dataUrl);
+                            updateSettings({
+                              logoDataUrl: dataUrl,
+                              logoPosition: activeProject.settings.logoPosition || "top-right",
+                              logoSize: activeProject.settings.logoSize ?? 80,
+                              logoOpacity: activeProject.settings.logoOpacity ?? 90,
+                            });
+                          };
+                          reader.readAsDataURL(file);
+                          e.currentTarget.value = "";
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => logoInputRef.current?.click()}
+                        className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-[11px] font-semibold studio-3d-chip text-[#EAE8E1] hover:border-[#FFC847]"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-[#FFC847]" />
+                        {activeProject.settings.logoDataUrl
+                          ? "Change Channel Logo"
+                          : "Upload Channel Logo"}
+                      </button>
+                      {activeProject.settings.logoDataUrl && (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-4 gap-1">
+                            {(
+                              [
+                                { id: "top-left", label: "↖ TL" },
+                                { id: "top-right", label: "TR ↗" },
+                                { id: "bottom-left", label: "↙ BL" },
+                                { id: "bottom-right", label: "BR ↘" },
+                              ] as const
+                            ).map((pos) => (
+                              <button
+                                key={pos.id}
+                                type="button"
+                                onClick={() => updateSettings({ logoPosition: pos.id })}
+                                className={`py-1 rounded text-[10px] font-semibold border ${
+                                  (activeProject.settings.logoPosition || "top-right") === pos.id
+                                    ? "bg-[#242010] border-[#FFC847] text-[#FFD97D]"
+                                    : "bg-[#0B0F0E] border-[#25302C] text-[#9BA49E]"
+                                }`}
+                              >
+                                {pos.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2.5 text-[10px]">
+                            <div>
+                              <div className="flex justify-between text-[#9BA49E] mb-0.5">
+                                <span>Size</span>
+                                <span className="font-mono text-[#FFC847]">
+                                  {activeProject.settings.logoSize ?? 80}px
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={36}
+                                max={180}
+                                value={activeProject.settings.logoSize ?? 80}
+                                onChange={(e) =>
+                                  updateSettings({ logoSize: Number(e.target.value) })
+                                }
+                                className="w-full studio-slider"
+                              />
+                            </div>
+                            <div>
+                              <div className="flex justify-between text-[#9BA49E] mb-0.5">
+                                <span>Opacity</span>
+                                <span className="font-mono text-[#FFC847]">
+                                  {activeProject.settings.logoOpacity ?? 90}%
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={10}
+                                max={100}
+                                value={activeProject.settings.logoOpacity ?? 90}
+                                onChange={(e) =>
+                                  updateSettings({ logoOpacity: Number(e.target.value) })
+                                }
+                                className="w-full studio-slider"
+                              />
+                            </div>
+                          </div>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -2503,7 +2817,7 @@ export default function App() {
             >
               {/* Interactive 3D Canvas Viewport */}
               <div
-                className="flex-1 min-h-0 flex items-center justify-center p-2.5 sm:p-4 lg:p-7 overflow-hidden relative studio-3d-stage"
+                className="flex-1 min-h-0 flex items-center justify-center p-2 sm:p-4 lg:p-7 overflow-hidden relative studio-3d-stage"
                 onMouseMove={(e) => {
                   if (!tilt3DEnabled) return;
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -2516,6 +2830,17 @@ export default function App() {
                 }}
                 onMouseLeave={() => setStageTilt({ rx: 0, ry: 0 })}
               >
+                {/* Makkah / Kaaba Sharif backdrop filling empty space behind the video card */}
+                <img
+                  src="/assets/aistudio/file_0000000021c092a780d2ded7c1200a2e_9e130135.png"
+                  alt="Makkah Al-Mukarramah"
+                  className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/20 via-black/10 to-black/45"
+                />
+
                 {/* Ambient stage floor glow */}
                 <div
                   aria-hidden="true"
@@ -2544,8 +2869,8 @@ export default function App() {
               </div>
 
               {/* Compact Playback Transport */}
-              <div className="shrink-0 px-5 py-2.5 border-t border-[#1E2824] studio-3d-well flex items-center justify-between gap-4 z-10">
-                <div className="flex items-center gap-3 min-w-0">
+              <div className="shrink-0 px-3 sm:px-5 py-2.5 border-t border-[#1E2824] studio-3d-well flex items-center justify-between gap-2 sm:gap-4 z-10">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -2558,6 +2883,26 @@ export default function App() {
                     className="p-2 text-[#9BA49E] hover:text-[#EAE8E1] rounded-lg"
                   >
                     <RotateCcw className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={undoCount === 0}
+                    onClick={handleUndo}
+                    title="Undo (Ctrl+Z)"
+                    aria-label="Undo last change"
+                    className="p-1.5 text-[#C8D0CC] hover:text-[#FFC847] disabled:opacity-30 rounded-lg transition-colors"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={redoCount === 0}
+                    onClick={handleRedo}
+                    title="Redo (Ctrl+Y)"
+                    aria-label="Redo change"
+                    className="p-1.5 text-[#C8D0CC] hover:text-[#FFC847] disabled:opacity-30 rounded-lg transition-colors"
+                  >
+                    <Redo2 className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
@@ -2646,7 +2991,7 @@ export default function App() {
               </div>
 
               {/* Multi-Slide Timeline Strip */}
-              <div className="shrink-0 px-5 py-3 bg-[#080B0A] border-t border-[#1A221F] overflow-x-auto z-10">
+              <div className="shrink-0 px-3 sm:px-5 py-2.5 bg-[#080B0A] border-t border-[#1A221F] overflow-x-auto z-10">
                 <div className="flex items-center gap-2 min-w-max">
                   {activeProject.slides.map((s, idx) => {
                     const widthPx = Math.max(116, Math.round(s.duration * 16));
@@ -2693,39 +3038,41 @@ export default function App() {
         aria-label="Primary navigation"
         className="shrink-0 studio-3d-dock px-2 pt-1 pb-[max(0.3rem,env(safe-area-inset-bottom))] flex items-center justify-center z-30"
       >
-        <div className="studio-3d-dock-pill rounded-2xl p-1 flex items-center gap-1 max-w-md w-full justify-between">
+        <div className="studio-3d-dock-pill rounded-2xl p-1 flex items-stretch gap-1.5 max-w-md w-full justify-between">
           {(
             [
               {
                 id: "studio",
                 label: "Studio",
-                icon: Sparkles,
+                img: "/assets/categories/icon-studio.png?v=3",
                 border: "border-[#FFC847]/70",
-                iconColor: "text-[#FFC847]",
+                labelBg: "bg-[#1A0D1C]",
+                activeLabelBg: "bg-[#B45309]",
                 activeClass:
-                  "bg-gradient-to-br from-[#92400E] via-[#D97706] to-[#F59E0B] text-white border-[#FDE68A] shadow-[0_0_16px_rgba(255,200,71,0.45)]",
+                  "border-[#FDE68A] ring-2 ring-[#FFC847]/80 shadow-[0_0_16px_rgba(255,200,71,0.55)]",
               },
               {
                 id: "themes",
                 label: "Themes",
-                icon: Palette,
+                img: "/assets/categories/icon-themes.png?v=3",
                 border: "border-[#F472B6]/65",
-                iconColor: "text-[#F472B6]",
+                labelBg: "bg-[#091918]",
+                activeLabelBg: "bg-[#BE185D]",
                 activeClass:
-                  "bg-gradient-to-br from-[#831843] via-[#BE185D] to-[#EC4899] text-white border-[#FBCFE8] shadow-[0_0_16px_rgba(244,114,182,0.45)]",
+                  "border-[#FBCFE8] ring-2 ring-[#F472B6]/80 shadow-[0_0_16px_rgba(244,114,182,0.55)]",
               },
               {
                 id: "quran",
                 label: "Quran",
-                icon: BookOpen,
+                img: "/assets/categories/icon-quran.png?v=3",
                 border: "border-[#34D399]/70",
-                iconColor: "text-[#34D399]",
+                labelBg: "bg-[#061A12]",
+                activeLabelBg: "bg-[#047857]",
                 activeClass:
-                  "bg-gradient-to-br from-[#064E3B] via-[#059669] to-[#10B981] text-white border-[#A7F3D0] shadow-[0_0_16px_rgba(52,211,153,0.45)]",
+                  "border-[#A7F3D0] ring-2 ring-[#34D399]/80 shadow-[0_0_16px_rgba(52,211,153,0.55)]",
               },
             ] as const
           ).map((item) => {
-            const Icon = item.icon;
             const active = view === item.id;
             return (
               <button
@@ -2736,14 +3083,26 @@ export default function App() {
                   setView(item.id);
                   if (item.id === "studio") setMobileStudioPage("preview");
                 }}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-[11px] font-bold border-2 studio-3d-nav-btn transition-all ${
+                className={`isolate flex-1 min-w-0 h-[58px] rounded-xl overflow-hidden border-2 studio-3d-nav-btn flex flex-col p-0 transition-all ${
                   active
                     ? `${item.activeClass} -translate-y-0.5`
-                    : `${item.border} bg-[#0D151A]/80 text-[#E2E8F0] hover:brightness-110`
+                    : `${item.border} hover:brightness-110`
                 }`}
               >
-                <Icon className={`w-4 h-4 ${active ? "text-white" : item.iconColor}`} />
-                <span className="leading-none whitespace-nowrap">{item.label}</span>
+                <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-black">
+                  <img
+                    src={item.img}
+                    alt={item.label}
+                    className="w-full h-full block object-cover object-center pointer-events-none select-none"
+                  />
+                </div>
+                <span
+                  className={`shrink-0 w-full h-[18px] flex items-center justify-center text-[10.5px] font-extrabold leading-none tracking-wide text-white whitespace-nowrap border-t border-white/15 ${
+                    active ? item.activeLabelBg : item.labelBg
+                  }`}
+                >
+                  {item.label}
+                </span>
               </button>
             );
           })}
@@ -2755,14 +3114,28 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setHubOpen(true)}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-[11px] font-bold border-2 studio-3d-nav-btn transition-all ${
+                className={`isolate flex-1 min-w-0 h-[58px] rounded-xl overflow-hidden border-2 studio-3d-nav-btn flex flex-col p-0 transition-all ${
                   isMoreActive
-                    ? "bg-gradient-to-br from-[#0C4A6E] via-[#0284C7] to-[#0EA5E9] text-white border-[#BAE6FD] shadow-[0_0_16px_rgba(56,189,248,0.45)] -translate-y-0.5"
-                    : "border-[#38BDF8]/65 bg-[#0D151A]/80 text-[#E2E8F0] hover:brightness-110"
+                    ? "border-[#BAE6FD] ring-2 ring-[#38BDF8]/80 shadow-[0_0_16px_rgba(56,189,248,0.55)] -translate-y-0.5"
+                    : "border-[#38BDF8]/65 hover:brightness-110"
                 }`}
               >
-                <LayoutGrid className={`w-4 h-4 ${isMoreActive ? "text-white" : "text-[#38BDF8]"}`} />
-                <span className="leading-none whitespace-nowrap">More</span>
+                <div
+                  className={`flex-1 w-full min-h-0 flex items-center justify-center ${
+                    isMoreActive
+                      ? "bg-gradient-to-b from-[#0EA5E9] to-[#0284C7]"
+                      : "bg-gradient-to-b from-[#0C4A6E]/80 to-[#082F49]"
+                  }`}
+                >
+                  <LayoutGrid className={`w-5 h-5 ${isMoreActive ? "text-white" : "text-[#7DD3FC]"}`} />
+                </div>
+                <span
+                  className={`shrink-0 w-full h-[18px] flex items-center justify-center text-[10.5px] font-extrabold leading-none tracking-wide text-white whitespace-nowrap border-t border-white/15 ${
+                    isMoreActive ? "bg-[#0369A1]" : "bg-[#081C28]"
+                  }`}
+                >
+                  More
+                </span>
               </button>
             );
           })()}
@@ -2933,7 +3306,7 @@ export default function App() {
           onClick={() => setHubOpen(false)}
         >
           <div
-            className="w-full max-w-md studio-3d-modal border-2 border-[#38BDF8]/40 rounded-3xl p-5 space-y-5 max-h-[88vh] overflow-y-auto"
+            className="w-full max-w-lg studio-3d-modal border-2 border-[#38BDF8]/40 rounded-3xl p-4 sm:p-5 space-y-5 max-h-[88vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#243430]">
@@ -2960,113 +3333,139 @@ export default function App() {
               </button>
             </div>
 
-            {/* Islamic Libraries & Saved Pages */}
+            {/* Main & Islamic Categories — Custom Image Cards */}
             <div className="space-y-2.5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#9EB2AA]">
-                More Categories
+                Categories
               </p>
-              <div className="grid grid-cols-1 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {(
                   [
                     {
+                      id: "quran",
+                      label: "Quran",
+                      img: "/assets/categories/cat-quran.png",
+                      onSelect: () => {
+                        stopPlayback();
+                        setView("quran");
+                      },
+                      active: view === "quran",
+                    },
+                    {
                       id: "duas",
-                      title: "Duas & Tasbeeh",
-                      desc: "444 Duas · 163 Tasbeeh & Digital Counter",
-                      icon: Hand,
-                      accent: "text-[#2DD4BF] border-[#2DD4BF]/50 bg-[#0D2422]",
+                      label: "Duas & Tasbeeh",
+                      img: "/assets/categories/cat-duas.png",
+                      onSelect: () => {
+                        stopPlayback();
+                        setView("duas");
+                      },
+                      active: view === "duas",
                     },
                     {
                       id: "shayari",
-                      title: "Shayari Studio",
-                      desc: "Urdu, Hindi & English Islamic poetry videos",
-                      icon: Feather,
-                      accent: "text-[#38BDF8] border-[#38BDF8]/50 bg-[#0D1E2B]",
+                      label: "Shayari Studio",
+                      img: "/assets/categories/cat-shayari.png",
+                      onSelect: () => {
+                        stopPlayback();
+                        setView("shayari");
+                      },
+                      active: view === "shayari",
                     },
                     {
                       id: "projects",
-                      title: "My Projects",
-                      desc: "Saved videos, history & drafts",
-                      icon: FolderOpen,
-                      accent: "text-[#C084FC] border-[#C084FC]/50 bg-[#1D122E]",
+                      label: "My Projects",
+                      img: "/assets/categories/cat-projects.png",
+                      onSelect: () => {
+                        stopPlayback();
+                        setView("projects");
+                      },
+                      active: view === "projects",
+                    },
+                    {
+                      id: "themes",
+                      label: "Themes",
+                      img: "/assets/categories/cat-themes.png",
+                      onSelect: () => {
+                        stopPlayback();
+                        setView("themes");
+                      },
+                      active: view === "themes",
+                    },
+                    {
+                      id: "editor",
+                      label: "Video Editor Tools",
+                      img: "/assets/categories/cat-editor.png",
+                      onSelect: () => {
+                        setView("studio");
+                        setMobileStudioPage("preview");
+                      },
+                      active: view === "studio",
                     },
                   ] as const
-                ).map((cat) => {
-                  const Icon = cat.icon;
-                  const active = view === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        stopPlayback();
-                        setView(cat.id);
-                        setHubOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-3 p-3 rounded-2xl border text-left transition-all ${
-                        active
-                          ? "border-[#FFC847] bg-[#1F1C10] ring-1 ring-[#FFC847]/40"
-                          : "border-[#253530] bg-[#101816] hover:border-[#496359]"
-                      }`}
-                    >
-                      <div
-                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${cat.accent}`}
-                      >
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-bold text-[#F7F4EB] leading-snug">
-                          {cat.title}
-                        </div>
-                        <div className="text-[11px] text-[#98ACA4] truncate">{cat.desc}</div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-[#6E847C] shrink-0" />
-                    </button>
-                  );
-                })}
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    aria-label={cat.label}
+                    onClick={() => {
+                      cat.onSelect();
+                      setHubOpen(false);
+                    }}
+                    className={`group relative isolate aspect-square w-full rounded-2xl overflow-hidden bg-black transition-transform active:scale-95 hover:scale-[1.02] focus:outline-none ${
+                      cat.active
+                        ? "ring-2 ring-[#FFC847] shadow-[0_0_18px_rgba(255,200,71,0.45)]"
+                        : "hover:ring-2 hover:ring-[#FFC847]/70"
+                    }`}
+                  >
+                    <img
+                      src={cat.img}
+                      alt={cat.label}
+                      className="w-full h-full block object-contain object-center"
+                    />
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Video Editor Tools */}
+            {/* Video Editor Tools — Custom Image Cards */}
             <div className="space-y-2.5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#9EB2AA]">
                 Video Editor Tools
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {(
                   [
-                    { id: "themes", label: "Themes", sub: "Size & Look", icon: Palette, color: "text-[#F472B6] border-[#F472B6]/45" },
-                    { id: "quran", label: "Quran", sub: "Ayat & Qari", icon: BookOpen, color: "text-[#34D399] border-[#34D399]/45" },
-                    { id: "voice", label: "Voice", sub: "Record Mic", icon: Mic, color: "text-[#FB7185] border-[#FB7185]/45" },
-                    { id: "slides", label: "Slides", sub: "Edit Text", icon: Layers, color: "text-[#38BDF8] border-[#38BDF8]/45" },
-                    { id: "style", label: "Style", sub: "Fonts & Glow", icon: SlidersHorizontal, color: "text-[#FFC847] border-[#FFC847]/45" },
-                    { id: "audio", label: "Audio", sub: "Boost & Echo", icon: Volume2, color: "text-[#C084FC] border-[#C084FC]/45" },
+                    { id: "themes", label: "Themes — Size & Look", img: "/assets/categories/tool-themes.png" },
+                    { id: "quran", label: "Quran — Ayat & Qari", img: "/assets/categories/tool-quran.png" },
+                    { id: "voice", label: "Voice — Record Mic", img: "/assets/categories/tool-voice.png" },
+                    { id: "slides", label: "Slides — Edit Text", img: "/assets/categories/tool-slides.png" },
+                    { id: "style", label: "Style — Fonts & Glow", img: "/assets/categories/tool-style.png" },
+                    { id: "audio", label: "Audio — Boost & Echo", img: "/assets/categories/tool-audio.png" },
                   ] as const
                 ).map((tool) => {
-                  const Icon = tool.icon;
                   const active = view === "studio" && studioTab === tool.id;
                   return (
                     <button
                       key={tool.id}
                       type="button"
+                      aria-label={tool.label}
                       onClick={() => {
                         setView("studio");
                         setStudioTab(tool.id);
                         setMobileStudioPage("tool");
                         setHubOpen(false);
                       }}
-                      className={`flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl border text-center transition-all ${
+                      className={`group relative isolate aspect-square w-full rounded-2xl overflow-hidden bg-transparent transition-transform active:scale-95 hover:scale-[1.02] focus:outline-none ${
                         active
-                          ? "border-[#FFC847] bg-[#211E10] text-white ring-1 ring-[#FFC847]/40"
-                          : `${tool.color} bg-[#0F1715] text-[#F1F5F9] hover:brightness-115`
+                          ? "ring-2 ring-[#FFC847] shadow-[0_0_18px_rgba(255,200,71,0.45)]"
+                          : "hover:ring-2 hover:ring-[#34D399]/70"
                       }`}
                     >
-                      <Icon className="w-5 h-5" />
-                      <div>
-                        <div className="text-xs font-bold leading-tight">{tool.label}</div>
-                        <div className="text-[10px] text-[#92A69E] leading-tight mt-0.5">
-                          {tool.sub}
-                        </div>
-                      </div>
+                      <img
+                        src={tool.img}
+                        alt={tool.label}
+                        className="w-full h-full block object-contain object-center"
+                      />
                     </button>
                   );
                 })}

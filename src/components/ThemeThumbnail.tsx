@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { Heart } from "lucide-react";
 import { resolveBackdrop } from "../data/luxuryBackdrops";
 import { AspectRatioKey, IslamicTheme } from "../types";
 
@@ -7,6 +8,8 @@ interface ThemeThumbnailProps {
   active?: boolean;
   compact?: boolean;
   aspectRatio?: AspectRatioKey;
+  isFavorite?: boolean;
+  onToggleFavorite?: (themeId: string) => void;
   onClick: (theme: IslamicTheme) => void;
 }
 
@@ -159,6 +162,111 @@ function renderMiniPattern(theme: IslamicTheme) {
           <rect x="-15" y="-15" width="30" height="30" transform="rotate(45)" />
         </g>
       );
+    case "waterfallCascade":
+      return (
+        <g opacity={0.7}>
+          <path d="M0 30 L32 30 L36 106 L0 106 Z" fill={c} fillOpacity="0.22" />
+          <path d="M68 32 L100 28 L100 106 L64 106 Z" fill={c} fillOpacity="0.22" />
+          {[38, 44, 50, 56, 62].map((x) => (
+            <line key={x} x1={x} y1="30" x2={x} y2="104" stroke={c} strokeWidth="2.2" opacity="0.65" />
+          ))}
+          <ellipse cx="50" cy="105" rx="22" ry="7" fill={c} fillOpacity="0.45" />
+        </g>
+      );
+    case "mountainPeaks":
+      return (
+        <g opacity={0.72}>
+          <path d="M0 132 L0 78 L26 42 L50 72 L78 36 L100 72 L100 132 Z" fill={c} fillOpacity="0.2" stroke={c} strokeWidth="0.9" />
+          <path d="M0 132 L0 94 L32 62 L60 92 L84 68 L100 94 L100 132 Z" fill={c} fillOpacity="0.32" stroke={c} strokeWidth="0.9" />
+        </g>
+      );
+    case "flowingRiver":
+      return (
+        <g opacity={0.7}>
+          <path d="M0 72 Q26 56 52 70 Q80 58 100 70 L100 132 L0 132 Z" fill={c} fillOpacity="0.2" />
+          <path d="M46 68 C26 86 72 102 22 132 L78 132 C88 102 44 86 54 68 Z" fill={c} fillOpacity="0.45" stroke={c} strokeWidth="0.8" />
+        </g>
+      );
+    case "bloomingFlowers":
+      return (
+        <g fill={c} fillOpacity="0.38" stroke={c} strokeWidth="0.8" opacity={0.75}>
+          {[
+            [18, 22, 12],
+            [82, 24, 13],
+            [16, 108, 14],
+            [84, 106, 12],
+          ].map(([fx, fy, fr], i) => (
+            <g key={i} transform={`translate(${fx} ${fy})`}>
+              {[0, 60, 120, 180, 240, 300].map((d) => (
+                <ellipse key={d} rx={fr * 0.34} ry={fr * 0.72} transform={`rotate(${d}) translate(0 ${-fr * 0.5})`} />
+              ))}
+              <circle r={fr * 0.24} fillOpacity="0.8" />
+            </g>
+          ))}
+        </g>
+      );
+    case "roseGarden":
+      return (
+        <g fill={c} fillOpacity="0.32" stroke={c} strokeWidth="0.8" opacity={0.78}>
+          <path d="M-4 18 Q30 4 56 22 T104 12" fill="none" strokeWidth="1.2" />
+          <path d="M-4 112 Q30 98 56 116 T104 106" fill="none" strokeWidth="1.2" />
+          {[
+            [20, 16],
+            [80, 15],
+            [22, 110],
+            [80, 110],
+          ].map(([rx, ry], i) => (
+            <g key={i} transform={`translate(${rx} ${ry})`}>
+              <circle r="10" />
+              <circle r="6" fillOpacity="0.55" />
+              <circle r="2.8" fillOpacity="0.85" />
+            </g>
+          ))}
+        </g>
+      );
+    case "lotusPond":
+      return (
+        <g opacity={0.78}>
+          <ellipse cx="50" cy="104" rx="34" ry="8" fill="none" stroke={c} strokeWidth="0.9" opacity="0.6" />
+          <ellipse cx="50" cy="104" rx="22" ry="5" fill="none" stroke={c} strokeWidth="0.8" opacity="0.8" />
+          {[22, 78].map((lx, i) => (
+            <g key={i} transform={`translate(${lx} 96)`} fill={c} fillOpacity="0.45" stroke={c} strokeWidth="0.7">
+              {[-25, 0, 25].map((d) => (
+                <path key={d} d="M0 0 C5 -6 4 -12 0 -15 C-4 -12 -5 -6 0 0" transform={`rotate(${d})`} />
+              ))}
+            </g>
+          ))}
+        </g>
+      );
+    case "cherryBlossom":
+      return (
+        <g opacity={0.8}>
+          <path d="M-2 8 Q28 18 58 14" fill="none" stroke={c} strokeWidth="1.8" />
+          <path d="M102 12 Q74 24 46 22" fill="none" stroke={c} strokeWidth="1.8" />
+          {[
+            [18, 12],
+            [36, 17],
+            [52, 15],
+            [84, 15],
+            [68, 22],
+          ].map(([bx, by], i) => (
+            <g key={i} transform={`translate(${bx} ${by})`} fill={c} fillOpacity="0.65">
+              {[0, 72, 144, 216, 288].map((d) => (
+                <ellipse key={d} rx="2.6" ry="4" transform={`rotate(${d}) translate(0 -3.5)`} />
+              ))}
+            </g>
+          ))}
+        </g>
+      );
+    case "valleySunrise":
+      return (
+        <g opacity={0.78}>
+          <circle cx="50" cy="46" r="14" fill={c} fillOpacity="0.45" />
+          <circle cx="50" cy="46" r="22" fill="none" stroke={c} strokeWidth="0.7" opacity="0.5" />
+          <path d="M0 74 Q26 56 50 82 Q74 56 100 74 L100 132 L0 132 Z" fill={c} fillOpacity="0.28" />
+          <path d="M0 98 Q36 88 68 104 Q88 94 100 98 L100 132 L0 132 Z" fill={c} fillOpacity="0.42" />
+        </g>
+      );
     default:
       return (
         <rect
@@ -285,6 +393,8 @@ export const ThemeThumbnail = memo(function ThemeThumbnail({
   active,
   compact,
   aspectRatio = "9:16",
+  isFavorite,
+  onToggleFavorite,
   onClick,
 }: ThemeThumbnailProps) {
   const backdrop = resolveBackdrop(theme.suggestedBackdrop);
@@ -298,94 +408,115 @@ export const ThemeThumbnail = memo(function ThemeThumbnail({
       : "aspect-[9/14]";
 
   return (
-    <button
-      type="button"
-      onClick={() => onClick(theme)}
+    <div
       style={{ contentVisibility: "auto", containIntrinsicSize: compact ? "96px 144px" : "160px 260px" }}
-      className={`group text-left rounded-lg overflow-hidden studio-3d-card focus-visible:outline-2 focus-visible:outline-[#C8A252] ${
+      className={`group relative text-left rounded-lg overflow-hidden studio-3d-card ${
         active
           ? "ring-2 ring-[#C8A252] ring-offset-2 ring-offset-[#0A0D0C]"
           : "border border-[#242E2A] hover:border-[#5D6D64]"
       }`}
     >
-      <div
-        className={`relative w-full ${ratioClass} overflow-hidden`}
-        style={{
-          background: `linear-gradient(${theme.gradientAngle}deg, ${theme.bgStops[0]}, ${theme.bgStops[1]} 52%, ${theme.bgStops[2]})`,
-        }}
+      {onToggleFavorite && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite(theme.id);
+          }}
+          aria-label={isFavorite ? "Remove from favorites" : "Save to favorites"}
+          className={`absolute top-1.5 right-1.5 z-20 p-1.5 rounded-full backdrop-blur-sm border transition-all ${
+            isFavorite
+              ? "bg-[#E11D48]/90 border-[#FDA4AF] text-white shadow-[0_2px_10px_rgba(244,63,94,0.55)]"
+              : "bg-black/50 border-white/20 text-white/80 hover:text-white hover:bg-black/75"
+          }`}
+        >
+          <Heart className={`w-3.5 h-3.5 ${isFavorite ? "fill-current" : ""}`} />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => onClick(theme)}
+        className="block w-full text-left focus-visible:outline-2 focus-visible:outline-[#C8A252]"
       >
-        {backdrop?.src && (
-          <img
-            src={backdrop.src}
-            alt={backdrop.label}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-          />
-        )}
-        {/* Harmonized theme color grade overlay */}
         <div
-          className="absolute inset-0 pointer-events-none"
+          className={`relative w-full ${ratioClass} overflow-hidden`}
           style={{
-            background: `linear-gradient(${theme.gradientAngle}deg, ${theme.bgStops[0]}99, ${theme.bgStops[1]}66 52%, ${theme.bgStops[2]}B8)`,
+            background: `linear-gradient(${theme.gradientAngle}deg, ${theme.bgStops[0]}, ${theme.bgStops[1]} 52%, ${theme.bgStops[2]})`,
           }}
-        />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: `radial-gradient(circle at ${theme.radialGlowPos[0] * 100}% ${
-              theme.radialGlowPos[1] * 100
-            }%, ${theme.radialGlowColor}55, transparent 68%)`,
-          }}
-        />
-        {/* Crisp readability vignette */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: theme.isLight
-              ? "linear-gradient(180deg, rgba(248,244,236,0.28) 0%, rgba(248,244,236,0.56) 52%, rgba(248,244,236,0.42) 100%)"
-              : "linear-gradient(180deg, rgba(6,9,8,0.28) 0%, rgba(6,9,8,0.52) 52%, rgba(6,9,8,0.72) 100%)",
-          }}
-        />
-        <svg
-          viewBox="0 0 100 132"
-          className="absolute inset-0 w-full h-full pointer-events-none opacity-90"
-          preserveAspectRatio="xMidYMid slice"
         >
-          {renderMiniLightOverlay(theme)}
-          {renderMiniPattern(theme)}
-        </svg>
-        <div className="relative z-10 h-full flex flex-col items-center justify-center px-2 text-center">
-          <span
-            className="text-sm leading-tight font-semibold drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
+          {backdrop?.src && (
+            <img
+              src={backdrop.src}
+              alt={backdrop.label}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+          )}
+          {/* Harmonized theme color grade overlay */}
+          <div
+            className="absolute inset-0 pointer-events-none"
             style={{
-              fontFamily: "var(--font-arabic)",
-              color: theme.primaryTextColor,
+              background: `linear-gradient(${theme.gradientAngle}deg, ${theme.bgStops[0]}99, ${theme.bgStops[1]}66 52%, ${theme.bgStops[2]}B8)`,
             }}
-          >
-            {theme.arabicMotif}
-          </span>
-          <span
-            className="mt-1.5 w-6 h-[1px] opacity-80"
-            style={{ backgroundColor: theme.accentColor }}
           />
-        </div>
-        <span
-          className="absolute top-1.5 left-1.5 text-[10px] font-mono tabular-nums opacity-85 drop-shadow"
-          style={{ color: theme.primaryTextColor }}
-        >
-          {String(theme.index).padStart(3, "0")}
-        </span>
-      </div>
-      <div className="px-2.5 py-2 bg-[#121715]">
-        <div className="text-xs font-medium text-[#EAE8E1] truncate">{theme.name}</div>
-        {!compact && (
-          <div className="mt-0.5 text-[11px] text-[#8B958F] truncate">
-            {backdrop?.label && backdrop.src ? backdrop.label : theme.mood} · {theme.collection}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `radial-gradient(circle at ${theme.radialGlowPos[0] * 100}% ${
+                theme.radialGlowPos[1] * 100
+              }%, ${theme.radialGlowColor}55, transparent 68%)`,
+            }}
+          />
+          {/* Crisp readability vignette */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: theme.isLight
+                ? "linear-gradient(180deg, rgba(248,244,236,0.28) 0%, rgba(248,244,236,0.56) 52%, rgba(248,244,236,0.42) 100%)"
+                : "linear-gradient(180deg, rgba(6,9,8,0.28) 0%, rgba(6,9,8,0.52) 52%, rgba(6,9,8,0.72) 100%)",
+            }}
+          />
+          <svg
+            viewBox="0 0 100 132"
+            className="absolute inset-0 w-full h-full pointer-events-none opacity-90"
+            preserveAspectRatio="xMidYMid slice"
+          >
+            {renderMiniLightOverlay(theme)}
+            {renderMiniPattern(theme)}
+          </svg>
+          <div className="relative z-10 h-full flex flex-col items-center justify-center px-2 text-center">
+            <span
+              className="text-sm leading-tight font-semibold drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
+              style={{
+                fontFamily: "var(--font-arabic)",
+                color: theme.primaryTextColor,
+              }}
+            >
+              {theme.arabicMotif}
+            </span>
+            <span
+              className="mt-1.5 w-6 h-[1px] opacity-80"
+              style={{ backgroundColor: theme.accentColor }}
+            />
           </div>
-        )}
-      </div>
-    </button>
+          <span
+            className="absolute top-1.5 left-1.5 text-[10px] font-mono tabular-nums opacity-85 drop-shadow"
+            style={{ color: theme.primaryTextColor }}
+          >
+            {String(theme.index).padStart(3, "0")}
+          </span>
+        </div>
+        <div className="px-2.5 py-2 bg-[#121715]">
+          <div className="text-xs font-medium text-[#EAE8E1] truncate">{theme.name}</div>
+          {!compact && (
+            <div className="mt-0.5 text-[11px] text-[#8B958F] truncate">
+              {backdrop?.label && backdrop.src ? backdrop.label : theme.mood} · {theme.collection}
+            </div>
+          )}
+        </div>
+      </button>
+    </div>
   );
 });

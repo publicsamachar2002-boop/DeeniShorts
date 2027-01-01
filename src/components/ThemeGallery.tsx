@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
-import { Monitor, Plus, RefreshCw, Search, Smartphone, Square, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Heart, Monitor, Plus, RefreshCw, Search, Smartphone, Square, X } from "lucide-react";
 import { DUA_TASBEEH_CATEGORIES } from "../data/duaTasbeehThemes";
+import { FLOWERS_LANDSCAPE_CATEGORIES } from "../data/naturalFlowersThemes";
 import { ALL_NATURE_CATEGORIES } from "../data/qudratiNatureWonders";
 import { RAMADAN_CATEGORIES } from "../data/ramadanThemes";
 import {
@@ -33,13 +34,40 @@ export function ThemeGallery({
   onSelectTheme,
 }: ThemeGalleryProps) {
   const [search, setSearch] = useState("");
-  const [collection, setCollection] = useState<ThemeCollection | "All">(initialCollection);
+  const [collection, setCollection] = useState<ThemeCollection | "All" | "Favorites">(initialCollection);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("noorreel_favorite_themes_v1");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const [floralSub, setFloralSub] = useState<string>("All");
   const [duaSub, setDuaSub] = useState<string>("All");
   const [ramadanSub, setRamadanSub] = useState<string>("All");
   const [natureSub, setNatureSub] = useState<string>("All");
   const [surfaceTone, setSurfaceTone] = useState<"all" | "dark" | "light">("all");
   const [generatedBatch, setGeneratedBatch] = useState<IslamicTheme[]>([]);
   const [visibleLimit, setVisibleLimit] = useState(36);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("noorreel_favorite_themes_v1", JSON.stringify(favoriteIds));
+    } catch {
+      // ignore quota
+    }
+  }, [favoriteIds]);
+
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+
+  const toggleFavorite = (themeId: string) => {
+    setFavoriteIds((prev) =>
+      prev.includes(themeId) ? prev.filter((id) => id !== themeId) : [themeId, ...prev]
+    );
+  };
 
   const allThemes = useMemo(() => {
     return [...customThemes, ...generatedBatch, ...ISLAMIC_THEMES];
@@ -48,7 +76,11 @@ export function ThemeGallery({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allThemes.filter((t) => {
-      if (collection !== "All" && t.collection !== collection) return false;
+      if (collection === "Favorites" && !favoriteSet.has(t.id)) return false;
+      if (collection !== "All" && collection !== "Favorites" && t.collection !== collection) return false;
+      if (collection === "Flowers & Landscapes" && floralSub !== "All" && t.floralCategory !== floralSub) {
+        return false;
+      }
       if (collection === "Duas & Tasbeeh" && duaSub !== "All" && t.duaCategory !== duaSub) {
         return false;
       }
@@ -64,6 +96,7 @@ export function ThemeGallery({
         return (
           t.name.toLowerCase().includes(q) ||
           t.collection.toLowerCase().includes(q) ||
+          (t.floralCategory?.toLowerCase().includes(q) ?? false) ||
           (t.duaCategory?.toLowerCase().includes(q) ?? false) ||
           (t.ramadanCategory?.toLowerCase().includes(q) ?? false) ||
           (t.natureCategory?.toLowerCase().includes(q) ?? false) ||
@@ -75,10 +108,15 @@ export function ThemeGallery({
       }
       return true;
     });
-  }, [allThemes, search, collection, duaSub, ramadanSub, natureSub, surfaceTone]);
+  }, [allThemes, search, collection, favoriteSet, floralSub, duaSub, ramadanSub, natureSub, surfaceTone]);
 
   const visibleThemes = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit]);
   const hasMoreToShow = filtered.length > visibleLimit;
+
+  const floralCount = useMemo(
+    () => allThemes.filter((t) => t.collection === "Flowers & Landscapes").length,
+    [allThemes]
+  );
 
   const duaCount = useMemo(
     () => allThemes.filter((t) => t.collection === "Duas & Tasbeeh").length,
@@ -95,8 +133,9 @@ export function ThemeGallery({
     [allThemes]
   );
 
-  const handleCollectionChange = (next: ThemeCollection | "All") => {
+  const handleCollectionChange = (next: ThemeCollection | "All" | "Favorites") => {
     setCollection(next);
+    setFloralSub("All");
     setDuaSub("All");
     setRamadanSub("All");
     setNatureSub("All");
@@ -106,7 +145,7 @@ export function ThemeGallery({
   const handleGenerateOne = () => {
     const next = generateUniqueTheme(undefined, {
       displayIndex: allThemes.length + 1,
-      collection: collection !== "All" ? collection : undefined,
+      collection: collection !== "All" && collection !== "Favorites" ? collection : undefined,
       tone: surfaceTone === "all" ? "any" : surfaceTone,
     });
     registerCustomThemes([next]);
@@ -118,7 +157,7 @@ export function ThemeGallery({
     const batch = generateThemeBatch(
       allThemes.length + 1,
       count,
-      collection,
+      collection === "Favorites" ? "All" : collection,
       surfaceTone === "all" ? "any" : surfaceTone
     );
     registerCustomThemes(batch);
@@ -133,7 +172,7 @@ export function ThemeGallery({
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b border-[#1E2623]">
             <div>
               <p className="text-xs text-[#C8A252] tracking-wide mb-2 tabular-nums">
-                {duaCount} Dua & Tasbeeh · {natureCount} Qudrati Nature · {ramadanCount} Ramadan · {allThemes.length} total themes
+                {floralCount} Flowers &amp; Landscapes · {duaCount} Dua &amp; Tasbeeh · {natureCount} Nature · {ramadanCount} Ramadan · {allThemes.length} total themes
               </p>
               <h1
                 className="text-3xl lg:text-4xl font-semibold text-[#F4F1E8] tracking-tight"
@@ -292,6 +331,8 @@ export function ThemeGallery({
                   theme={theme}
                   aspectRatio={aspectRatio}
                   active={theme.id === selectedThemeId}
+                  isFavorite={favoriteSet.has(theme.id)}
+                  onToggleFavorite={toggleFavorite}
                   onClick={onSelectTheme}
                 />
               ))}
@@ -339,6 +380,42 @@ export function ThemeGallery({
 
       {/* Bottom 3D Category Dock */}
       <div className="shrink-0 studio-3d-dock px-4 lg:px-8 py-2.5 space-y-2 z-20">
+        {collection === "Flowers & Landscapes" && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setFloralSub("All");
+                setVisibleLimit(60);
+              }}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
+                floralSub === "All"
+                  ? "studio-3d-nav-btn-active text-[#DFBF73]"
+                  : "studio-3d-chip text-[#9BA49E] hover:text-[#EAE8E1]"
+              }`}
+            >
+              All Flowers &amp; Nature ({floralCount})
+            </button>
+            {FLOWERS_LANDSCAPE_CATEGORIES.map((sub) => (
+              <button
+                key={sub}
+                type="button"
+                onClick={() => {
+                  setFloralSub(sub);
+                  setVisibleLimit(60);
+                }}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
+                  floralSub === sub
+                    ? "studio-3d-nav-btn-active text-[#DFBF73]"
+                    : "studio-3d-chip text-[#9BA49E] hover:text-[#EAE8E1]"
+                }`}
+              >
+                {sub}
+              </button>
+            ))}
+          </div>
+        )}
+
         {collection === "Duas & Tasbeeh" && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             <button
@@ -450,6 +527,18 @@ export function ThemeGallery({
         <div className="flex items-center gap-2 overflow-x-auto py-0.5">
           <button
             type="button"
+            onClick={() => handleCollectionChange("Favorites")}
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
+              collection === "Favorites"
+                ? "bg-[#E11D48] text-white border border-[#FDA4AF] font-semibold"
+                : "studio-3d-chip text-[#FDA4AF] hover:text-white"
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${favoriteIds.length > 0 ? "fill-current" : ""}`} />
+            Favorites ({favoriteIds.length})
+          </button>
+          <button
+            type="button"
             onClick={() => handleCollectionChange("All")}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
               collection === "All"
@@ -470,7 +559,9 @@ export function ThemeGallery({
                   : "studio-3d-chip text-[#A8B2AC] hover:text-[#F4F1E8]"
               }`}
             >
-              {col === "Duas & Tasbeeh"
+              {col === "Flowers & Landscapes"
+                ? `Flowers, Falls & Mountains (${floralCount})`
+                : col === "Duas & Tasbeeh"
                 ? `Duas & Tasbeeh (${duaCount})`
                 : col === "Ramadan Specials"
                 ? `Ramadan Specials (${ramadanCount})`

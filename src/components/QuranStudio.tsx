@@ -9,10 +9,19 @@ import {
 import { audioEngine } from "../utils/audioEngine";
 import { fetchAllSurahs, fetchSurahAyahs, resolvePlayableAudioUrl } from "../utils/quranClient";
 import { AudioTrackAsset, AyahEntry, SurahSummary, VideoSlide } from "../types";
+import {
+  QuranFontSizeControl,
+  getArabicReaderPx,
+  getTranslationReaderPx,
+  getUrduReaderPx,
+} from "./QuranFontSizeControl";
 
 interface QuranStudioProps {
   compact?: boolean;
   arabicFontFamily?: string;
+  arabicFontSize?: number;
+  translationFontSize?: number;
+  onUpdateFontSizes?: (patch: { arabicFontSize?: number; translationFontSize?: number }) => void;
   onApplyToVideo: (payload: {
     title: string;
     slides: VideoSlide[];
@@ -20,7 +29,31 @@ interface QuranStudioProps {
   }) => void;
 }
 
-export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: QuranStudioProps) {
+export function QuranStudio({
+  compact,
+  arabicFontFamily,
+  arabicFontSize,
+  translationFontSize,
+  onUpdateFontSizes,
+  onApplyToVideo,
+}: QuranStudioProps) {
+  const [localArabicSize, setLocalArabicSize] = useState<number>(arabicFontSize ?? 62);
+  const [localTransSize, setLocalTransSize] = useState<number>(translationFontSize ?? 29);
+  const activeArabicSize = arabicFontSize ?? localArabicSize;
+  const activeTransSize = translationFontSize ?? localTransSize;
+
+  const handleFontSizeChange = (patch: {
+    arabicFontSize?: number;
+    translationFontSize?: number;
+  }) => {
+    if (patch.arabicFontSize !== undefined) setLocalArabicSize(patch.arabicFontSize);
+    if (patch.translationFontSize !== undefined) setLocalTransSize(patch.translationFontSize);
+    onUpdateFontSizes?.(patch);
+  };
+
+  const readerArabicPx = getArabicReaderPx(activeArabicSize, compact);
+  const readerTransPx = getTranslationReaderPx(activeTransSize, compact);
+  const readerUrduPx = getUrduReaderPx(activeTransSize, compact);
   const [surahs, setSurahs] = useState<SurahSummary[]>([]);
   const [surahSearch, setSurahSearch] = useState("");
   const [selectedSurah, setSelectedSurah] = useState<number>(94); // Surah Ash-Sharh
@@ -518,6 +551,14 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
           </div>
         )}
 
+        <QuranFontSizeControl
+          compact
+          arabicSize={activeArabicSize}
+          translationSize={activeTransSize}
+          arabicFontFamily={arabicFontFamily}
+          onChange={handleFontSizeChange}
+        />
+
         <button
           type="button"
           disabled={loadingAyahs || ayahs.length === 0}
@@ -570,25 +611,39 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
                 </div>
                 <p
                   dir="rtl"
-                  className="text-base leading-loose text-[#F5F2EA]"
-                  style={{ fontFamily: arabicFontFamily || "var(--font-arabic)" }}
+                  className="font-bold leading-[1.95] text-[#F5F2EA]"
+                  style={{
+                    fontFamily: arabicFontFamily || "var(--font-arabic)",
+                    fontSize: `${readerArabicPx}px`,
+                  }}
                 >
                   {a.arabic}
                 </p>
-                <p className="text-[11px] leading-relaxed text-[#9DA7A1]">{a.translation}</p>
+                <p
+                  className="leading-relaxed text-[#C7D3CD]"
+                  style={{ fontSize: `${readerTransPx}px` }}
+                >
+                  {a.translation}
+                </p>
                 {includeUrdu && a.urduTranslation && a.urduTranslation !== a.translation && (
                   <p
                     dir="rtl"
-                    style={{ fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif' }}
-                    className="text-xs leading-[2.0] text-[#F5E7C1]"
+                    style={{
+                      fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif',
+                      fontSize: `${readerUrduPx}px`,
+                    }}
+                    className="font-semibold leading-[1.95] text-[#F5E7C1]"
                   >
                     {a.urduTranslation}
                   </p>
                 )}
                 {includeHindi && a.hindiTranslation && a.hindiTranslation !== a.translation && (
                   <p
-                    style={{ fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif' }}
-                    className="text-[11px] leading-relaxed text-[#D8F0E4]"
+                    style={{
+                      fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif',
+                      fontSize: `${readerTransPx}px`,
+                    }}
+                    className="font-semibold leading-relaxed text-[#D8F0E4]"
                   >
                     {a.hindiTranslation}
                   </p>
@@ -906,6 +961,15 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
             </span>
           </div>
 
+          <div className="py-3 border-b border-[#161E1B]">
+            <QuranFontSizeControl
+              arabicSize={activeArabicSize}
+              translationSize={activeTransSize}
+              arabicFontFamily={arabicFontFamily}
+              onChange={handleFontSizeChange}
+            />
+          </div>
+
           {error && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#E58A7E] bg-[#2B1715] border border-[#522B27] rounded-lg p-3">
               <span>{error}</span>
@@ -965,29 +1029,46 @@ export function QuranStudio({ compact, arabicFontFamily, onApplyToVideo }: Quran
                       </button>
                     </div>
                   </div>
+                  {a.arabic.length > 180 && (
+                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#1C2A24] border border-[#34D399]/35 text-[#86F7C7]">
+                      Badi Ayat · Upar se Harf size ({activeArabicSize}px) adjust karein
+                    </span>
+                  )}
                   <p
                     dir="rtl"
-                    className="text-2xl sm:text-[27px] lg:text-3xl font-bold leading-[2.05] text-[#FFF9EA]"
-                    style={{ fontFamily: arabicFontFamily || "var(--font-arabic)" }}
+                    className="font-bold leading-[2.0] text-[#FFF9EA]"
+                    style={{
+                      fontFamily: arabicFontFamily || "var(--font-arabic)",
+                      fontSize: `${readerArabicPx}px`,
+                    }}
                   >
                     {a.arabic}
                   </p>
-                  <p className="text-sm font-semibold leading-relaxed text-[#D8E2DD] max-w-3xl">
+                  <p
+                    className="font-semibold leading-relaxed text-[#D8E2DD] max-w-3xl"
+                    style={{ fontSize: `${readerTransPx}px` }}
+                  >
                     {a.translation}
                   </p>
                   {includeUrdu && a.urduTranslation && a.urduTranslation !== a.translation && (
                     <p
                       dir="rtl"
-                      style={{ fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif' }}
-                      className="text-[17px] font-bold leading-[2.05] text-[#F7ECCE] max-w-3xl"
+                      style={{
+                        fontFamily: '"Noto Nastaliq Urdu", "Amiri", serif',
+                        fontSize: `${readerUrduPx}px`,
+                      }}
+                      className="font-bold leading-[2.0] text-[#F7ECCE] max-w-3xl"
                     >
                       {a.urduTranslation}
                     </p>
                   )}
                   {includeHindi && a.hindiTranslation && a.hindiTranslation !== a.translation && (
                     <p
-                      style={{ fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif' }}
-                      className="text-sm font-bold leading-relaxed text-[#E3F5EE] max-w-3xl"
+                      style={{
+                        fontFamily: '"Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif',
+                        fontSize: `${readerTransPx}px`,
+                      }}
+                      className="font-bold leading-relaxed text-[#E3F5EE] max-w-3xl"
                     >
                       {a.hindiTranslation}
                     </p>
